@@ -542,6 +542,9 @@ body:not([data-project="telemanus"]) .only-telemanus,
 /* Suite Life's two tabs, Submission and Reviewer, each show their own. */
 body[data-sl-stage="review"] .only-sl-submission,
 body:not([data-sl-stage="review"]) .only-sl-review,
+/* Telemanus's two tabs likewise. */
+body[data-tm-stage="review"] .only-tm-submission,
+body:not([data-tm-stage="review"]) .only-tm-review,
 /* Copperhead and Suite Life wait a Delay after each answer; the rest a Gap. */
 body[data-project="copperhead"] .not-delay,
 body[data-project="suitelife"] .not-delay,

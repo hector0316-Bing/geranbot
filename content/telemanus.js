@@ -26,9 +26,13 @@
    and what the five came back with, passed or failed, goes out with the fill.
    The model check and Check feedback are switched on and off separately.
 
+   A Review page is the same page with a Review Decision group at its foot;
+   a catch takes that too, and the Reviewer tab's fill writes it - both in
+   telemanus-review.js.
+
    Submit is never pressed.
 
-   Needs core.js. */
+   Needs core.js; telemanus-review.js follows it. */
 
 /* ---------- the page ---------- */
 
@@ -500,6 +504,16 @@ async function readTelemanus(options = {}) {
     };
   }
 
+  // A Review page: the decision is the reviewer's, and the answers a fill
+  // writes there are the verdict, its notes and the time - not the form.
+  const review = tmrRead();
+  if (review) {
+    data.stage = 'review';
+    content.stage = 'review';
+    content.review = review;
+    data.answers = tmrAnswers(review);
+  }
+
   return {
     data,
     meta: {
@@ -508,6 +522,9 @@ async function readTelemanus(options = {}) {
       form: withForm,
       videos: videos.length,
       assets: assets.length,
+      stage: review ? 'review' : 'submission',
+      verdict: review?.verdict || null,
+      notesLabel: review?.notesLabel || null,
       revised: !!feedback,
       feedback: (feedback || []).filter((f) => f.notes.length).map((f) => f.title),
       questions: groups.length,
@@ -978,7 +995,9 @@ async function applyTelemanus(input, options = {}) {
   const { answers: a, unknownKeys } = tmNormalize(input);
   const rows = (a.questions || []).map((row) => (Object.keys(row).length ? row : null));
   if (!Object.keys(a).length || (Object.keys(a).length === 1 && a.questions && !rows.some(Boolean))) {
-    throw new Error('No answers to write - nothing in the JSON is a Telemanus field.');
+    throw new Error(unknownKeys.some((k) => /^(verdict|decision|notes?|\w+_notes?|review_minutes)$/i.test(k))
+      ? 'These are review answers - switch the tab to Reviewer.'
+      : 'No answers to write - nothing in the JSON is a Telemanus field.');
   }
   if (!document.querySelector('[data-testid="form-block"]')) {
     throw new Error('This does not look like a Telemanus task page.');
@@ -1140,18 +1159,28 @@ async function applyTelemanus(input, options = {}) {
 
 /* ---------- registration ---------- */
 
+// Which stage a fill is for: the tab the panel chose, else the one the page
+// shows. A catch needs no telling - it takes the Review Decision where there
+// is one. The Review side lives in telemanus-review.js.
+function tmStageFor(options) {
+  return options?.stage || (isTmReviewPage() ? 'review' : 'submission');
+}
+
 PAGE_PROJECTS.telemanus = {
   detect: () => (isTelemanusPage() ? 'its video and question groups' : null),
   read: readTelemanus,
-  apply: applyTelemanus,
+  apply: (data, options) => (tmStageFor(options) === 'review'
+    ? applyTelemanusReview(data, options) : applyTelemanus(data, options)),
+  // The badge's facts, and which stage the page is so the tab can follow it.
   ping: () => {
     if (!isTelemanusPage()) return { telemanus: null };
     const groups = tmQuestionGroups();
-    return {
-      telemanus: {
-        questions: groups.length,
-        written: groups.filter((g) => tmWritten(tmReadQuestion(g).answers)).length
-      }
+    const out = {
+      questions: groups.length,
+      written: groups.filter((g) => tmWritten(tmReadQuestion(g).answers)).length
     };
+    const review = tmrRead();
+    if (review) out.review = { verdict: review.verdict, notes: !!review.notes, minutes: review.minutes };
+    return { telemanus: out };
   }
 };
