@@ -7,7 +7,13 @@
    the catch was asked to include it. The Answers box is what gets edited and
    written back.
 
-   Needs panel/core.js. */
+   The project has two stages, with a tab for each above Catch / Input:
+   Submission, which is this file, and Reviewer, in
+   panel/telemanus-review.js. The tab follows the page until one is picked by
+   hand, and decides what a fill writes; a caught result is shown by the stage
+   it was caught at.
+
+   Needs panel/core.js; panel/telemanus-review.js follows it. */
 
 const TM_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
@@ -60,6 +66,7 @@ function renderTelemanus(c) {
 
   const f = c.form;
   if (!f) return out.join('\n').trim();
+  if (c.review) out.push(tmrBanner('THE SUBMISSION — as the submitter left it'));
 
   part('Group Type', f.groupType || '(not chosen)');
 
@@ -87,6 +94,9 @@ function renderTelemanus(c) {
   part('Time spent (minutes)', String(f.timeSpent ?? '(empty)'));
   part('Latest automatic group difficulty result', f.latestGroupDifficulty);
 
+  // On a Review the form is the submitter's; what is chosen is the verdict.
+  if (c.review) return out.join('\n').trim();
+
   const o = c.options || {};
   const choices = [];
   if (o.groupTypes?.length) choices.push(`Group Type: ${o.groupTypes.join(', ')}`);
@@ -102,17 +112,26 @@ for (const id of ['tmForm', 'tmModel', 'tmFeedback']) {
 }
 
 function telemanusCatchStatus(data, meta) {
+  const review = tmIsReviewCatch(data);
   const bits = [];
   bits.push(meta.videos ? 'the video link' : 'no video link');
   if (meta.assets) bits.push(`${meta.assets} asset${meta.assets === 1 ? '' : 's'}`);
-  if (meta.form) bits.push(`the form, ${meta.written} of ${meta.questions} question${meta.questions === 1 ? '' : 's'} written`);
-  let msg = `Caught ${bits.join(', ')}.`;
-  if (meta.revised) {
-    msg += meta.feedback.length
-      ? `\nSent back for revision — caught: ${meta.feedback.join(', ')}.`
-      : '\nSent back for revision, with no feedback written on it.';
+  if (meta.form) {
+    bits.push(`the ${review ? 'submission' : 'form'}, ${meta.written} of ${meta.questions} question${meta.questions === 1 ? '' : 's'} written`);
   }
-  if (!meta.form) msg += '\nThe submit form was left out — tick "Include the submit form" to catch it too.';
+  if (review) bits.push('the Review Decision');
+  let msg = `Caught ${bits.join(', ')}.`;
+  if (review) {
+    msg += tmrCatchLines(data, meta);
+  } else {
+    if (tmStage() === 'review') msg += '\nNo Review Decision on this page — it was caught as a Submission.';
+    if (meta.revised) {
+      msg += meta.feedback.length
+        ? `\nSent back for revision — caught: ${meta.feedback.join(', ')}.`
+        : '\nSent back for revision, with no feedback written on it.';
+    }
+  }
+  if (!meta.form) msg += `\nThe ${review ? 'submission' : 'submit form'} was left out — tick "Include the submit form" to catch it too.`;
   else if (!meta.questions) msg += '\nNo questions on this page — the form is on the page after the instructions.';
   const ok = meta.videos > 0 && (!meta.form || meta.questions > 0);
   return { msg, kind: ok ? 'ok' : '' };
@@ -208,14 +227,66 @@ function tmBlankAnswers() {
   };
 }
 
+/* ---------- the stage tab ----------
+   Submission or Reviewer. The page says which it is - a Review has a Review
+   Decision group at its foot - and the tab follows it until the user picks
+   one by hand, as Suite Life's does. */
+
+const tmStageRadios = Array.from(document.querySelectorAll('input[name="tmStage"]'));
+let tmStageTouched = false; // once the user picks, stop following the page
+
+const TM_TAB_NAME = { submission: 'Submission', review: 'Reviewer' };
+
+function tmStage() {
+  return tmStageRadios.find((r) => r.checked)?.value || 'submission';
+}
+
+// The Input view's controls, the Catch button and the template follow the tab.
+function tmSetStage(value) {
+  const stage = TM_TAB_NAME[value] ? value : 'submission';
+  for (const r of tmStageRadios) r.checked = r.value === stage;
+  document.body.dataset.tmStage = stage;
+  if (document.body.dataset.project === 'telemanus') {
+    $('catch').textContent = PROJECTS.telemanus.catch;
+    $('json').placeholder = PROJECTS.telemanus.placeholder;
+  }
+}
+
+for (const r of tmStageRadios) {
+  r.addEventListener('change', () => {
+    tmStageTouched = true;
+    tmSetStage(r.value);
+    $('tmStageHint').textContent = `Set to ${TM_TAB_NAME[r.value]} by hand.`;
+    save();
+  });
+}
+
+function telemanusBadge(res) {
+  const t = res.telemanus;
+  if (!t) return 'no Telemanus task found';
+  // Only a page with its questions on it says which stage it is: the page of
+  // instructions before the form looks the same at both.
+  if (t.questions || t.review) {
+    const found = t.review ? 'review' : 'submission';
+    if (!tmStageTouched) {
+      if (tmStage() !== found) tmSetStage(found);
+      $('tmStageHint').textContent = `Detected from the page: ${TM_TAB_NAME[found]}.`;
+    } else if (tmStage() !== found) {
+      $('tmStageHint').textContent = `This page looks like a ${found === 'review' ? 'Review' : 'Submission'} — the tab was set by hand.`;
+    }
+  }
+  if (t.review) return `Review · ${t.review.verdict || 'no verdict yet'}`;
+  return t.questions
+    ? `${t.written} of ${t.questions} question${t.questions === 1 ? '' : 's'} written`
+    : 'no questions on this page';
+}
+
+// A result caught on a Review page carries the Review Decision.
+const tmIsReviewCatch = (data) => !!data?.content?.review;
+
 /* ---------- registration ---------- */
 
-PROJECTS.telemanus = {
-  name: 'Telemanus',
-  catch: 'Catch task',
-  toInput: 'Send answers to input',
-  copied: 'Answers copied into the input box.',
-  placeholder: `Paste or upload answers like this:
+const TM_SUBMISSION_PLACEHOLDER = `Paste or upload answers like this:
 
 "answers": {
   "group_type": "Coherence",
@@ -234,32 +305,42 @@ PROJECTS.telemanus = {
 
 Questions go in order, one row each; a row left empty or null
 skips that question. "Did you use the AI-generated proposal" is
-not asked for: it is answered "No" in its place.`,
+not asked for: it is answered "No" in its place.`;
+
+PROJECTS.telemanus = {
+  name: 'Telemanus',
+  // The button and the template follow the tab.
+  get catch() { return tmStage() === 'review' ? 'Catch review' : 'Catch task'; },
+  toInput: 'Send answers to input',
+  copied: 'Answers copied into the input box.',
+  get placeholder() { return tmStage() === 'review' ? TM_REVIEW_PLACEHOLDER : TM_SUBMISSION_PLACEHOLDER; },
   // The form is one a person fills in by hand, so it is typed out.
   entry: 'type',
 
-  render: (data) => renderTelemanus(data.content || {}),
+  // A caught result is shown by the stage it was caught at, whatever the tab
+  // says now: a Review's Content ends with the decision, and its Answers are
+  // the verdict, the notes and the time.
+  render: (data) => [renderTelemanus(data.content || {}),
+    tmIsReviewCatch(data) ? renderTmReview(data.content.review) : null].filter(Boolean).join('\n\n'),
   answers: (data) => data.answers || null,
   toInputText: (data) => answersJson(data.answers || tmBlankAnswers()),
 
-  catchOptions: () => ({ includeForm: $('tmForm').checked }),
+  catchOptions: () => ({ stage: tmStage(), includeForm: $('tmForm').checked }),
   catchStatus: telemanusCatchStatus,
-  applyOptions: () => ({ modelCheck: $('tmModel').checked, checkFeedback: $('tmFeedback').checked }),
-  applyStatus: telemanusApplyStatus,
-  badge(res) {
-    const t = res.telemanus;
-    if (!t) return 'no Telemanus task found';
-    return t.questions
-      ? `${t.written} of ${t.questions} question${t.questions === 1 ? '' : 's'} written`
-      : 'no questions on this page';
-  },
+  applyOptions: () => ({ stage: tmStage(), modelCheck: $('tmModel').checked, checkFeedback: $('tmFeedback').checked }),
+  applyStatus: (result) => (result.stage === 'review' ? tmReviewApplyStatus(result) : telemanusApplyStatus(result)),
+  badge: telemanusBadge,
 
   saveState: () => ({
+    tmStage: tmStage(),
     tmForm: $('tmForm').checked,
     tmModel: $('tmModel').checked,
     tmFeedback: $('tmFeedback').checked
   }),
   loadState(s) {
+    tmStageTouched = false;
+    tmSetStage(s.tmStage || 'submission');
+    $('tmStageHint').textContent = '';
     $('tmForm').checked = s.tmForm !== false;
     $('tmModel').checked = s.tmModel !== false;
     $('tmFeedback').checked = s.tmFeedback !== false;

@@ -36,6 +36,14 @@
         </div>
         <p id="slStageHint" class="hint"></p>
       </div>
+
+      <div class="only-telemanus">
+        <div class="modes" role="radiogroup" aria-label="Stage">
+          <label><input type="radio" name="tmStage" value="submission" checked><span>Submission</span></label>
+          <label><input type="radio" name="tmStage" value="review"><span>Reviewer</span></label>
+        </div>
+        <p id="tmStageHint" class="hint"></p>
+      </div>
     </div>
 
     <div id="tabs" class="tabs" role="tablist">
@@ -89,11 +97,12 @@
       </button>
       <button class="pick-card" type="button" data-project="telemanus">
         <span class="pick-name">Telemanus</span>
-        <span class="pick-note">Video question tasks — Submission. Catches the
-          video link and the assets, with or without the submit form, and
-          writes five questions back: taxonomy, question, choices A to H and
-          the correct answer, then "Check the model", "No" to the AI proposal
-          and Check feedback.</span>
+        <span class="pick-note">Video question tasks — Submission and
+          Reviewer. Catches the video link and the assets, with or without the
+          submit form, and writes five questions back: taxonomy, question,
+          choices A to H and the correct answer, then "Check the model", "No"
+          to the AI proposal and Check feedback. On a Review, catches the
+          submission and writes the verdict, its notes and the time.</span>
       </button>
     </div>
 
@@ -284,17 +293,28 @@
       Submit is never pressed.
     </p>
 
-    <label class="check only-telemanus">
+    <label class="check only-telemanus only-tm-submission">
       <input type="checkbox" id="tmModel" checked>
       Type "check", press the arrow for Check the model, and wait for its five runs
     </label>
-    <label class="check only-telemanus">
+    <label class="check only-telemanus only-tm-submission">
       <input type="checkbox" id="tmFeedback" checked>
       Press Check feedback once each question's model check is done, and report pass or fail
     </label>
-    <button id="tmCopyFeedback" class="link only-telemanus" hidden>Copy feedback results</button>
+    <button id="tmCopyFeedback" class="link only-telemanus only-tm-submission" hidden>Copy feedback results</button>
 
-    <p class="hint only-telemanus">
+    <p class="hint only-telemanus only-tm-review">
+      <code>"verdict"</code> goes first and takes Accept, Reject or Needs
+      Revision; the notes box on the page follows it — Accept Notes, Reject
+      Notes or Revision Notes. <code>"notes"</code> goes into whichever box
+      that is; or give <code>"accept_notes"</code>,
+      <code>"reject_notes"</code> and <code>"revision_notes"</code> and only
+      the one for the verdict is written. <code>"review_minutes"</code> is
+      the time spent on the review. The submission itself is left as it is;
+      Submit is never pressed.
+    </p>
+
+    <p class="hint only-telemanus only-tm-submission">
       <code>"group_type"</code> goes first, then each row of
       <code>"questions"</code> in the page's own order:
       <code>"taxonomy"</code> (the Level, then the heads under it),
@@ -362,5 +382,6 @@
 <script src="panel/suitelife-review.js"></script>
 <script src="panel/gondolin.js"></script>
 <script src="panel/telemanus.js"></script>
+<script src="panel/telemanus-review.js"></script>
 <script src="panel/main.js"></script>
 </html>

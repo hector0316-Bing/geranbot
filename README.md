@@ -1217,8 +1217,10 @@ AI-generated idea for each question; the form on the right runs **Group
 Type**, then for each question the video again and a group of fields, then
 **Group Design** and the time spent. Its code is in
 [content/telemanus.js](content/telemanus.js) and
-[panel/telemanus.js](panel/telemanus.js). Only the Submission page has been
-seen, and only its second page — the one with the form on it.
+[panel/telemanus.js](panel/telemanus.js). It has two stages, **Submission**
+and **Reviewer**, as tabs above Catch / Input; the Reviewer tab is described
+under *The Reviewer tab* below. Only the second page of either has been seen —
+the one with the form on it.
 
 The page is the newer *form-block* layout: a field is a block with a
 `data-block-id` and its title in a heading, and there are no `field-*`
@@ -1310,6 +1312,44 @@ says whether all of them passed, and which questions failed. If any did not
 pass, all of the results — passed and failed, each under its question — are
 copied to the clipboard; **Copy feedback results** copies them again.
 
+### The Reviewer tab
+
+A Review page is the submitter's page over again — still open to edits — with
+a **Review Decision** group at its foot: *Do you accept or reject the
+submission?* (**Accept**, **Reject**, **Needs Revision**), a notes box, and
+*Record your time spent on this review*. The notes box follows the verdict:
+**Accept Notes** on an Accept, and the Reject or Revision notes in its place
+on the other two, one box on the page at a time. Its code is in
+[content/telemanus-review.js](content/telemanus-review.js) and
+[panel/telemanus-review.js](panel/telemanus-review.js).
+
+The tab follows the page — a page with a Review Decision is a Review — until
+one is picked by hand. **Catch review** takes everything a Submission catch
+does, with the form shown as the submission the reviewer is judging, and adds
+the decision: the verdict and its choices, which notes box is showing and what
+is in it, and the review time. The Answers box is then the review's own:
+
+```json
+"answers": {
+  "verdict": "Needs Revision",
+  "notes": "Question 3: choices B and F say the same thing…",
+  "review_minutes": 25
+}
+```
+
+A fill on this tab writes only those. `verdict` goes first whatever the order,
+and takes the page's wording or the usual words for it (`accept`, `reject`,
+`revision`). `notes` goes into whichever box the verdict brought in. To
+prepare all three and let the verdict choose, give `accept_notes`,
+`reject_notes` and `revision_notes`: only the one for the verdict is written,
+and the others are named as left out. With no `verdict` in the JSON, the one
+already chosen on the page decides. Submit is never pressed. Review answers
+sent on the Submission tab, or the other way round, are refused with a line
+saying which tab to switch to.
+
+Only the Accept state of the page has been seen; the headings of the other
+two notes boxes are matched by the words *reject* and *revis*.
+
 ## Notes on the page it drives
 
 - **Collapsed sections are expanded first.** Radix unmounts closed accordion
@@ -1356,6 +1396,7 @@ classic scripts sharing one global scope:
 | [suitelife-review.js](content/suitelife-review.js) | Suite Life's Reviewer tab: the Review stage — the submission read with its locks, the Reviewer Feedback questions (verdict, notes, requirements or error categories, rebuttal, the quality scale, time) and their fill, built on suitelife.js |
 | [gondolin.js](content/gondolin.js) | Gondolin: the task number, the metadata with its domain-to-subdomain table, the uploads, the quality check, the rubric list (add, delete, category, importance), and its fill |
 | [telemanus.js](content/telemanus.js) | Telemanus: the form-block layout, the video link, the assets, the question groups (taxonomy, choices, the model check, the AI proposal answered "No", the Difficulty check), and its fill |
+| [telemanus-review.js](content/telemanus-review.js) | Telemanus's Review stage: the Review Decision group — the verdict, the notes box that follows it, the review time — read on a catch and written by the Reviewer tab's fill |
 | [main.js](content/main.js) | which project a page is, and the messages from the panel, looked up in `PAGE_PROJECTS` |
 
 **Panel side** — [panel/](panel/). Loaded by panel.html in this order:
@@ -1370,6 +1411,7 @@ classic scripts sharing one global scope:
 | [suitelife.js](panel/suitelife.js) | Suite Life's — it uses the same Delay |
 | [suitelife-review.js](panel/suitelife-review.js) | Suite Life's Reviewer tab — the submission and the reviewer's questions; suitelife.js owns the project and the tab |
 | [gondolin.js](panel/gondolin.js) | Gondolin's — the Content block with the choices table, and the match-the-JSON toggle |
+| [telemanus-review.js](panel/telemanus-review.js) | Telemanus's Reviewer tab — the Review Decision in the Content block, the review fill's status line and template |
 | [telemanus.js](panel/telemanus.js) | Telemanus's — the Content block, the include-the-form toggle, and the two check toggles |
 | [main.js](panel/main.js) | the panel itself: tabs, the project chooser, Catch and Type, the per-tab session — it names no project |
 

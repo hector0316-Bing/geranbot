@@ -31,6 +31,7 @@ const PAGE_SCRIPTS = [
   'content/suitelife-review.js',
   'content/gondolin.js',
   'content/telemanus.js',
+  'content/telemanus-review.js',
   'content/main.js'
 ];
 
