@@ -1327,23 +1327,25 @@ The tab follows the page — a page with a Review Decision is a Review — until
 one is picked by hand. **Catch review** takes everything a Submission catch
 does, with the form shown as the submission the reviewer is judging, and adds
 the decision: the verdict and its choices, which notes box is showing and what
-is in it, and the review time. The Answers box is then the review's own:
+is in it, and the review time. The Answers box is then the review's own, with
+the notes under the key of the verdict — `accept_notes` on an Accept,
+`reject_notes` on a Reject, `revision_notes` on a Needs Revision (all three,
+empty, while no verdict is chosen):
 
 ```json
 "answers": {
   "verdict": "Needs Revision",
-  "notes": "Question 3: choices B and F say the same thing…",
+  "revision_notes": "Question 3: choices B and F say the same thing…",
   "review_minutes": 25
 }
 ```
 
 A fill on this tab writes only those. `verdict` goes first whatever the order,
 and takes the page's wording or the usual words for it (`accept`, `reject`,
-`revision`). `notes` goes into whichever box the verdict brought in. To
-prepare all three and let the verdict choose, give `accept_notes`,
-`reject_notes` and `revision_notes`: only the one for the verdict is written,
-and the others are named as left out. With no `verdict` in the JSON, the one
-already chosen on the page decides. Submit is never pressed. Review answers
+`revision`). The notes written are the ones under the verdict's key; notes
+under another verdict's key are not written, and are named as left out. A
+plain `notes` is still taken, for whichever box the verdict brought in. With
+no `verdict` in the JSON, the one already chosen on the page decides. Submit is never pressed. Review answers
 sent on the Submission tab, or the other way round, are refused with a line
 saying which tab to switch to.
 

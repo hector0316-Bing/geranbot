@@ -90,7 +90,9 @@ function tmrRead() {
     question: tmTitle(decision) || 'Review Decision',
     options: options.map((o) => o.text),
     verdict: chosen?.text || null,
-    // Which box is on the page: it follows the verdict.
+    // Which box is on the page, and the key its notes go by: both follow
+    // the verdict.
+    notesKey: TMR_VERDICTS[chosen?.value]?.key || null,
     notesLabel: notes ? tmTitle(notes) : null,
     notesHint: tmControl(notes)?.getAttribute('placeholder') || null,
     notes: tmValue(notes),
@@ -98,7 +100,16 @@ function tmrRead() {
   };
 }
 
-const tmrAnswers = (r) => ({ verdict: r.verdict, notes: r.notes, review_minutes: r.minutes });
+// The notes go by the verdict's own key - accept_notes on an Accept,
+// reject_notes on a Reject, revision_notes on a Needs Revision - so the
+// answers name one of them; with no verdict yet, all three, empty.
+function tmrAnswers(r) {
+  const out = { verdict: r.verdict };
+  if (r.notesKey) out[r.notesKey] = r.notes;
+  else for (const v of Object.values(TMR_VERDICTS)) out[v.key] = null;
+  out.review_minutes = r.minutes;
+  return out;
+}
 
 /* ---------- reading the answers ---------- */
 
@@ -126,7 +137,7 @@ function tmrNormalize(input) {
   if (typeof data === 'string') data = JSON.parse(data);
   if (data && !Array.isArray(data) && data.answers && typeof data.answers === 'object') data = data.answers;
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new Error('JSON must be an object of review answers: "verdict", "notes", "review_minutes".');
+    throw new Error('JSON must be an object of review answers: "verdict", its notes, "review_minutes".');
   }
   const out = {};
   const unknownKeys = [];
@@ -153,15 +164,16 @@ function tmrVerdictValue(value) {
 /* ---------- writing the review back ---------- */
 
 // The verdict first, whatever the order written: the notes box follows it.
-// Then the notes for that verdict - "notes", or the one of "accept_notes",
-// "reject_notes" and "revision_notes" that belongs to it - and the minutes.
+// Then the notes for that verdict - the one of "accept_notes",
+// "reject_notes" and "revision_notes" that belongs to it, a plain "notes"
+// serving where that one is not given - and the minutes.
 async function applyTelemanusReview(input, options = {}) {
   if (busy) throw new Error('Already typing. Press Stop first.');
 
   const { answers: a, unknownKeys } = tmrNormalize(input);
   if (!Object.keys(a).length) {
     throw new Error(unknownKeys.some((k) => TM_KEYS.has(tmKeyName(k)))
-      ? 'These are Submission answers - switch the tab to Submission, or give "verdict", "notes" and "review_minutes".'
+      ? 'These are Submission answers - switch the tab to Submission, or give "verdict", its notes and "review_minutes".'
       : 'No answers to write - nothing in the JSON is a review field.');
   }
   if (!isTmReviewPage()) {

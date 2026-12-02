@@ -24,12 +24,13 @@ function renderTmReview(r) {
   lines.push(`Answer: ${r.verdict || '(not chosen)'}`);
   lines.push('');
   if (r.notesLabel) {
-    lines.push(`[notes]  ${r.notesLabel}${r.notesHint ? `  (${r.notesHint})` : ''}`);
+    lines.push(`[${r.notesKey || 'notes'}]  ${r.notesLabel}${r.notesHint ? `  (${r.notesHint})` : ''}`);
     lines.push(r.notes ? `Answer:\n${r.notes}` : 'Answer: (empty)');
   } else {
-    lines.push('[notes]  (the notes box appears once a verdict is chosen)');
+    lines.push('[accept_notes | reject_notes | revision_notes]  (the notes box appears once a verdict is chosen)');
   }
-  lines.push('The box follows the verdict: Accept Notes, Reject Notes or Revision Notes.');
+  lines.push('The notes follow the verdict: accept_notes on an Accept, reject_notes on a Reject,');
+  lines.push('revision_notes on a Needs Revision.');
   lines.push('');
   lines.push('[review_minutes]  Time spent on this review, in minutes');
   lines.push(`Answer: ${r.minutes ?? '(empty)'}`);
@@ -76,21 +77,17 @@ function tmReviewApplyStatus(result) {
 const TM_REVIEW_PLACEHOLDER = `Paste or upload answers like this:
 
 "answers": {
-  "verdict": "Needs Revision",
-  "notes": "Question 3: choices B and F say the same thing…",
+  "verdict": "Accept",
+  "accept_notes": "All five questions hold up…",
   "review_minutes": 25
 }
 
-"verdict" takes Accept, Reject or Needs Revision and is answered
-first: the notes box follows it - Accept Notes on an Accept, the
-Reject or Revision notes on the other two - and "notes" goes into
-whichever box that is.
+The notes key follows the verdict:
 
-To prepare all three and let the verdict choose, name them:
+  "verdict": "Accept"          with  "accept_notes"
+  "verdict": "Reject"          with  "reject_notes"
+  "verdict": "Needs Revision"  with  "revision_notes"
 
-  "accept_notes": "…",
-  "reject_notes": "…",
-  "revision_notes": "…"
-
-Only the one for the verdict is written. Anything left out is left
-alone; Submit is never pressed.`;
+The verdict is answered first: the notes box on the page follows
+it. Notes named for another verdict are not written. Anything
+left out is left alone; Submit is never pressed.`;
