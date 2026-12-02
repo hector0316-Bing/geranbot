@@ -918,13 +918,14 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
   if (mine()) { editor.value = block; save(); showTab('tabInput'); }
   slaCheckStop();
 
-  slaLog('Typing the answers into Reviewer Feedback…');
+  // Always pasted a field at a time, whatever Entry says on the Input tab.
+  slaLog('Pasting the answers into Reviewer Feedback, one field at a time…');
   const { result } = await send({
     type: 'APPLY',
     data: { answers },
     options: {
       project: 'suitelife', stage: 'review', runChecks: false,
-      speed: Number($('speed').value), entry: $('entry').value, gap: Number($('delay').value)
+      speed: Number($('speed').value), entry: 'paste', gap: Number($('delay').value)
     }
   }, slaRun.tabId);
   const status = PROJECTS.suitelife.applyStatus(result);

@@ -1184,7 +1184,9 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    no brackets, colons or rubric words) and sent back once if it fails.
    `new task/_review/` gets `form.txt` (the catch), `notes.md` and
    `submit_block.json`, and `auto_reviews/` one JSON record per task.
-5. **The fill**, typed at the Pace and Delay set on the Input tab.
+5. **The fill**, always **pasted per field** — each answer lands whole,
+   never key by key, whatever Entry says on the Input tab — with the Delay
+   set there between answers.
 6. **Submit**, then **Continue to review** after the wait chosen under
    **Next task after** — 4–5 s, **5–10 s (default)**, 10–20 s, 20–30 s,
    30 s–1 min, 1–2 min or 2–5 min. Each wait is a random length within the
