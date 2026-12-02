@@ -159,11 +159,40 @@ async function slaConfig() {
   } catch { /* no .env beside the manifest */ }
   const theirs = await slaReadText('.env');
   const cfg = { ...SLA_DEFAULTS, ...slaParseEnv(theirs), ...slaParseEnv(own) };
+  // A key typed into the panel wins over either file.
+  const typed = await slaSavedKey();
+  if (typed) cfg.ANTHROPIC_API_KEY = typed;
   if (!cfg.ANTHROPIC_API_KEY) {
-    throw new Error('No ANTHROPIC_API_KEY. Put a .env file with ANTHROPIC_API_KEY=… in the extension folder '
-      + '(beside manifest.json) or in the reviewer folder, then reload the extension.');
+    throw new Error('No Claude API key. Type it into the Claude API key box, or put ANTHROPIC_API_KEY=… in a '
+      + '.env file in the extension folder (beside manifest.json) or in the reviewer folder.');
   }
   return cfg;
+}
+
+/* ---------- the key box ----------
+   Kept in the extension's own local storage, on this computer only, and for
+   every tab: it is the user's, not a task's. */
+
+async function slaSavedKey() {
+  try {
+    return String((await chrome.storage.local.get('slApiKey')).slApiKey || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function slaShowKey() {
+  const typed = await slaSavedKey();
+  $('slAutoKey').value = typed;
+  let fromEnv = false;
+  if (!typed) {
+    try {
+      const res = await fetch(chrome.runtime.getURL('.env'));
+      fromEnv = res.ok && !!slaParseEnv(await res.text()).ANTHROPIC_API_KEY;
+    } catch { /* no .env */ }
+  }
+  $('slAutoKeyHint').textContent = typed ? 'Saved in this browser.'
+    : fromEnv ? 'Using the key in the .env file of the extension folder.' : 'No key yet.';
 }
 
 /* ---------- the page ---------- */
@@ -941,6 +970,7 @@ function slaSetRunning(on) {
   btn.textContent = on ? 'Stop auto review' : 'Start auto review';
   btn.classList.toggle('stop', on);
   $('slAutoFolder').disabled = on;
+  $('slAutoKey').disabled = on;
   catchBtn.disabled = on;
   applyBtn.disabled = on;
 }
@@ -1009,7 +1039,15 @@ $('slAutoFolder').addEventListener('click', async () => {
   }
 });
 
+$('slAutoKey').addEventListener('change', async () => {
+  const key = $('slAutoKey').value.trim();
+  if (key) await chrome.storage.local.set({ slApiKey: key });
+  else await chrome.storage.local.remove('slApiKey');
+  slaShowKey();
+});
+
 (async () => {
   try { slaFolder = (await slaStored()) || null; } catch { slaFolder = null; }
   slaShowFolder();
+  slaShowKey();
 })();

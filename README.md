@@ -1155,8 +1155,10 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    the extension; it is read from the folder at the start of each run, so
    editing a rule there changes the next run. Chrome asks for leave to write
    to it once per browser session, when Start is pressed.
-2. A `.env` file with `ANTHROPIC_API_KEY=…`, beside `manifest.json` or in
-   the reviewer folder. [.env.example](.env.example) lists the optional
+2. The Claude API key: type it into the **Claude API key** box, where it
+   is kept in the extension's local storage on this computer, or leave the
+   box empty and put a `.env` file with `ANTHROPIC_API_KEY=…` beside
+   `manifest.json` or in the reviewer folder. A typed key wins. [.env.example](.env.example) lists the optional
    settings: the analysis model (`claude-opus-5-5`), the notes model
    (`claude-sonnet-5-5`), the effort, and the minutes entered as the review
    time (25). `.env` is git-ignored. Reload the extension after editing it.

@@ -627,3 +627,22 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.auto-key {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.auto-key input {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.auto .hint { margin: 3px 0 8px; min-height: 0; }

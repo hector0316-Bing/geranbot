@@ -150,6 +150,12 @@
                 title="The folder holding your CLAUDE.md and guideline/. Zips are saved to its “new task” folder.">Reviewer folder…</button>
         <span id="slAutoFolderName" class="auto-folder">no folder chosen</span>
       </div>
+      <label class="auto-key">
+        <span>Claude API key</span>
+        <input type="password" id="slAutoKey" autocomplete="off" spellcheck="false"
+               placeholder="sk-ant-…  (empty: the key in .env is used)">
+      </label>
+      <p id="slAutoKeyHint" class="hint"></p>
       <label class="check">
         <input type="checkbox" id="slAutoSubmit" checked>
         Submit, press Continue to review, and go on to the next task
