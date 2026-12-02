@@ -10,7 +10,9 @@
      section by section, and one of them pressed;
    - the bytes behind a blob: address, which only the page's origin can read;
    - Submit, and the "are you sure?" after it;
-   - "Continue to review", once the page offers it.
+   - "Continue to review", once the page offers it;
+   - the "All done! No assignments remaining." notice of an empty queue and
+     its OK button, and the project page's "Begin review".
 
    Each is a command, registered on the Suite Life project and reached by the
    panel's COMMAND message.
@@ -192,16 +194,82 @@ async function slrContinue({ timeout = 45000 } = {}) {
   return { pressed: true, text };
 }
 
+/* ---------- an empty queue ---------- */
+
+// "All done! No assignments remaining." - what the platform says when there
+// is nothing left to review.
+const SLR_DONE = /no\s+assignments?\s+remaining/i;
+
+function slrDoneDialog() {
+  const dialog = openDialog();
+  if (dialog && SLR_DONE.test(dialog.textContent || '')) return dialog;
+  const line = Array.from(document.querySelectorAll('h1, h2, h3, h4, [role="heading"], p, div, span'))
+    .find((el) => !el.children.length && SLR_DONE.test(el.textContent || '') && isVisible(el));
+  for (let el = line?.parentElement, i = 0; el && el !== document.body && i < 8; el = el.parentElement, i++) {
+    if (el.querySelector('button')) return el;
+  }
+  return null;
+}
+
+function slrDoneRank(t) {
+  if (/^ok(ay)?\b/i.test(t)) return 0;
+  if (/^(got it|understand|i understand|continue|done)\b/i.test(t)) return 1;
+  if (/^(close|dismiss)\b/i.test(t)) return 2;
+  return 99;
+}
+
+async function slrAcknowledgeDone() {
+  const dialog = slrDoneDialog();
+  if (!dialog) return { seen: false };
+  const text = blockText(dialog);
+  const btn = Array.from(dialog.querySelectorAll('button'))
+    .filter((b) => !b.disabled && isVisible(b))
+    .map((b) => ({ b, rank: slrDoneRank(buttonText(b) || b.getAttribute('aria-label') || '') }))
+    .filter((x) => x.rank < 99)
+    .sort((a, b) => a.rank - b.rank)[0]?.b || null;
+  if (!btn) return { seen: true, text, pressed: null, dismissed: false };
+  const pressed = buttonText(btn) || 'OK';
+  await wait(400);
+  btn.click();
+  // Pressing it may take the page somewhere else, which is as good as gone.
+  const dismissed = !!(await until(() => !slrDoneDialog(), { timeout: 4000, step: 100 }));
+  return { seen: true, text, pressed, dismissed };
+}
+
+// The project page's way into the queue.
+function slrBeginButton() {
+  const all = Array.from(document.querySelectorAll('button, a[href], [role="button"]'))
+    .filter((b) => isVisible(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+  return all.find((b) => /^begin\s+review(ing)?$/i.test(buttonText(b)))
+    || all.find((b) => /\bbegin\s+review/i.test(buttonText(b)))
+    || all.find((b) => /^(start|resume)\s+review(ing)?$/i.test(buttonText(b)))
+    || null;
+}
+
+async function slrBegin({ timeout = 0 } = {}) {
+  const btn = timeout ? await until(slrBeginButton, { timeout, step: 250 }) : slrBeginButton();
+  if (!btn) return { pressed: false };
+  const text = buttonText(btn);
+  btn.scrollIntoView({ block: 'center' });
+  await wait(300);
+  btn.click();
+  return { pressed: true, text };
+}
+
 // Where the page is: which task, whether its Reviewer Feedback has mounted,
-// whether the notice is up, whether Continue to review is on offer.
+// whether a notice is up, whether Continue to review or Begin review is on
+// offer.
 function slrState() {
   const suite = isSuiteLifePage();
   return {
+    href: location.href,
     uid: readUid() || null,
     suite,
     review: suite && isSlReviewPage(),
     limitOpen: !!slrLimitDialog(),
     limitSeen: !!slrLimitSeen,
+    doneOpen: !!slrDoneDialog(),
+    beginOffered: !!slrBeginButton(),
     continueOffered: !!slrContinueButton(),
     verdicts: suite ? slrVerdictOptions() : []
   };
@@ -214,5 +282,7 @@ PAGE_PROJECTS.suitelife.commands = {
   pressDownload: slrPressDownload,
   fetchBytes: slrFetchBytes,
   submit: slrSubmit,
-  continueReview: slrContinue
+  continueReview: slrContinue,
+  acknowledgeDone: slrAcknowledgeDone,
+  beginReview: slrBegin
 };

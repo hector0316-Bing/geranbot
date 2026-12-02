@@ -35,7 +35,11 @@ const SLA_DEFAULTS = {
   SL_WRITER_MODEL: 'claude-sonnet-5-5',
   SL_REVIEW_EFFORT: 'high',
   SL_REVIEW_MINUTES: '25',
-  SL_MAX_TURNS: '90'
+  SL_MAX_TURNS: '90',
+  // Where "Begin review" lives, and how often it is pressed while the queue
+  // is empty.
+  SL_PROJECT_URL: 'https://experts.snorkel-ai.com/projects/21e28c4c-1159-4205-8d30-40d02cdab492',
+  SL_RETRY_MINUTES: '10'
 };
 
 const SLA_TASK_DIR = 'new task';
@@ -210,8 +214,12 @@ async function slaAwaitTask(previousUid, timeout = 120000) {
     slaCheckStop();
     try {
       const s = await slaCommand('state');
+      // An empty queue first: its notice can sit over the task just sent.
+      if (s.doneOpen) return s;
       if (s.limitOpen) return s;
       if (s.review && s.uid && s.uid !== previousUid) return s;
+      // The project page, with its way into the queue and no task.
+      if (s.beginOffered && !s.review) return s;
     } catch { /* the page is still loading */ }
     if (Date.now() - start > timeout) {
       throw new Error(previousUid
@@ -219,6 +227,72 @@ async function slaAwaitTask(previousUid, timeout = 120000) {
         : 'This tab does not show a Suite Life review task.');
     }
     await slaSleep(1000, slaRun.abort.signal);
+  }
+}
+
+// The page's state once `ready` says so, or null when the time runs out.
+async function slaSettle(ready, timeout = 45000) {
+  const start = Date.now();
+  for (;;) {
+    slaCheckStop();
+    try {
+      const s = await slaCommand('state');
+      if (ready(s)) return s;
+    } catch { /* the page is still loading */ }
+    if (Date.now() - start > timeout) return null;
+    await slaSleep(1000, slaRun.abort.signal);
+  }
+}
+
+async function slaDismissDone() {
+  try {
+    const d = await slaCommand('acknowledgeDone');
+    if (d.seen) {
+      slaLog(`"${d.text.replace(/\s*\n\s*/g, ' ').slice(0, 120)}"`
+        + (d.pressed ? ` — "${d.pressed}" pressed.` : ' — its button could not be found.'));
+    }
+    return d.seen;
+  } catch { return false; /* the page went as it was pressed */ }
+}
+
+// The queue is empty. The project page is opened and Begin review pressed,
+// again every few minutes, until a review task comes up.
+async function slaWaitForWork(cfg) {
+  const signal = slaRun.abort.signal;
+  const every = Math.max(1, Number(cfg.SL_RETRY_MINUTES) || 10);
+  const url = cfg.SL_PROJECT_URL;
+  const task = (s) => s.review && s.uid && !s.doneOpen;
+
+  for (let n = 1; ; n++) {
+    slaCheckStop();
+    await slaDismissDone();
+    await slaSleep(1000, signal);
+
+    slaLog(`No assignments left. Opening the project page (try ${n})…`);
+    await chrome.tabs.update(slaRun.tabId, { url });
+    await slaSleep(2500, signal); // the old page must be gone before it is asked
+    const at = await slaSettle((s) => s.doneOpen || task(s)
+      || (s.beginOffered && s.href.split(/[?#]/)[0].replace(/\/$/, '') === url.replace(/\/$/, '')), 45000);
+
+    if (at && task(at)) return slaLog('A review task is open.');
+    if (at?.beginOffered && !at.doneOpen) {
+      const begun = await slaCommand('beginReview');
+      if (begun.pressed) {
+        slaLog(`Pressed "${begun.text}".`);
+        await slaSleep(1500, signal);
+        const next = await slaSettle((s) => s.doneOpen || s.limitOpen || task(s), 45000);
+        if (next && !next.doneOpen) return slaLog('A new review task opened.');
+        if (next?.doneOpen) await slaDismissDone();
+      }
+    } else if (at?.doneOpen) {
+      await slaDismissDone();
+    } else {
+      slaLog('No "Begin review" button on the project page.');
+    }
+
+    const again = new Date(Date.now() + every * 60000);
+    slaLog(`Still no task. Pressing Begin review again in ${every} min, at ${again.toTimeString().slice(0, 5)}.`);
+    await slaSleep(every * 60000, signal);
   }
 }
 
@@ -867,7 +941,11 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
   const signal = slaRun.abort.signal;
 
   slaLog('Waiting for the task page…');
-  await slaAwaitTask(previousUid);
+  const first = await slaAwaitTask(previousUid);
+  if (first.doneOpen || (first.beginOffered && !first.review)) {
+    await slaWaitForWork(cfg);
+    previousUid = null; // whatever opens after an empty queue is new
+  }
   const limit = await slaCommand('acknowledgeLimit', { timeout: 4000 });
   if (limit.seen && !limit.earlier) {
     slaLog(`"${limit.title}" — read${limit.dismissed ? ` and "${limit.pressed}" pressed` : ', but its button could not be pressed'}.`);

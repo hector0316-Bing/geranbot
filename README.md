@@ -1143,7 +1143,8 @@ use; text is **typed per key** by default.
 ### Auto review
 
 On the Reviewer tab, under the Catch button, **Auto review** does the whole
-review, one task after another, until it is stopped or the queue is empty.
+review, one task after another, until it is stopped. An empty queue is
+waited out.
 Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
 [panel/suitelife-auto.js](panel/suitelife-auto.js) and
 [panel/unzip.js](panel/unzip.js).
@@ -1193,6 +1194,12 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    **Next task after** — 4–5 s, **5–10 s (default)**, 10–20 s, 20–30 s,
    30 s–1 min, 1–2 min or 2–5 min. Each wait is a random length within the
    range, shown in the log, and the next task starts at step 1.
+
+**When the queue is empty** the platform says *All done! No assignments
+remaining.* Its **OK** is pressed, the tab is sent to the project page
+(`SL_PROJECT_URL`) and **Begin review** is pressed there. If no task opens,
+that is done again every 10 minutes (`SL_RETRY_MINUTES`) until one does,
+and the loop carries on from step 1. Stop ends the wait at once.
 
 **It stops, form filled and unsubmitted, when** the review has something to
 ask — every place the folder's instructions say to stop and ask the user,
