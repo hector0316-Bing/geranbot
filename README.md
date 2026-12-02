@@ -1175,7 +1175,9 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    Chrome is given is read into the reviewer folder's `new task/` instead,
    and Chrome's own copy is cancelled. The first upload field is the
    original, any other the fixed zip. Once they are in, every other `.zip`
-   in `new task/` is deleted.
+   in `new task/` is deleted. When the task is submitted its own zips are
+   deleted too, so the folder holds no zips when the next task's arrive; a
+   task left unsubmitted keeps its zips for you to look at.
 4. **The review.** The zips are read in the panel — nothing is unpacked or
    run — and Claude reviews the task against the folder's instructions,
    reading files, searching and diffing through tools. A second model

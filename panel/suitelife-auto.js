@@ -306,6 +306,17 @@ async function slaSaveZips() {
   return saved;
 }
 
+// A finished task's zips are cleared out of "new task", so the folder is
+// empty of zips when the next task's are downloaded.
+async function slaRemoveZips(saved) {
+  const dir = await slaDir(SLA_TASK_DIR, true);
+  const gone = [];
+  for (const s of saved) {
+    try { await dir.removeEntry(s.name); gone.push(s.name); } catch { /* already gone */ }
+  }
+  if (gone.length) slaLog(`Task finished — removed its zip${gone.length === 1 ? '' : 's'} from "${SLA_TASK_DIR}": ${gone.join(', ')}`);
+}
+
 /* ---------- the zips as the model reads them ---------- */
 
 // Where the task itself starts inside a zip: the folder holding task.toml.
@@ -951,6 +962,7 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
     else {
       record.submitted = true;
       await slaWrite(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+      await slaRemoveZips(saved);
       // A wait of a different length each time, within the range chosen.
       const [lo, hi] = ($('slAutoNext').value || '5-10').split('-').map(Number);
       const pauseMs = Math.round((lo + Math.random() * (hi - lo)) * 1000);
