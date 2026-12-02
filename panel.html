@@ -141,6 +141,22 @@
     </p>
 
     <button id="catch" class="primary">Catch criteria</button>
+
+    <!-- Suite Life, Reviewer: the whole review, task after task. -->
+    <div id="slAuto" class="auto only-suitelife only-sl-review">
+      <div class="auto-head">
+        <span class="auto-title">Auto review</span>
+        <button id="slAutoFolder" class="link" type="button"
+                title="The folder holding your CLAUDE.md and guideline/. Zips are saved to its “new task” folder.">Reviewer folder…</button>
+        <span id="slAutoFolderName" class="auto-folder">no folder chosen</span>
+      </div>
+      <label class="check">
+        <input type="checkbox" id="slAutoSubmit" checked>
+        Submit, press Continue to review, and go on to the next task
+      </label>
+      <button id="slAutoStart" class="primary auto-start" type="button">Start auto review</button>
+      <pre id="slAutoLog" class="auto-log" hidden></pre>
+    </div>
     </div>
 
     <section id="skeleton" class="result" hidden aria-hidden="true">
@@ -383,4 +399,7 @@
 <script src="panel/telemanus.js"></script>
 <script src="panel/telemanus-review.js"></script>
 <script src="panel/main.js"></script>
+<!-- After main.js: it runs the panel's own catch and fill. -->
+<script src="panel/unzip.js"></script>
+<script src="panel/suitelife-auto.js"></script>
 </html>

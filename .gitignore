@@ -7,3 +7,5 @@
 .DS_Store
 Thumbs.db
 samples/
+# Secrets: the Claude API key the Suite Life auto review reads
+.env

@@ -91,6 +91,14 @@ if (!window.__criteriaCatcherLoaded) {
             sendResponse({ ok: true, data: r.data, meta: r.meta });
             break;
           }
+          case 'COMMAND': {
+            // A project's own small jobs, by name: see its `commands`.
+            const { name, found } = projectFor(msg.options);
+            const fn = found.commands?.[msg.name];
+            if (!fn) throw new Error(`${name} has no command "${msg.name}".`);
+            sendResponse({ ok: true, result: await fn(msg.args || {}) });
+            break;
+          }
           case 'APPLY': {
             const result = await fill(msg.data, msg.options);
             sendResponse({ ok: true, result });

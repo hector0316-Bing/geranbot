@@ -1140,6 +1140,68 @@ pressed.** When the run ends, the status line repeats which reviewer questions
 are still unanswered. **Delay** is the same control Copperhead and Suite Life
 use; text is **typed per key** by default.
 
+### Auto review
+
+On the Reviewer tab, under the Catch button, **Auto review** does the whole
+review, one task after another, until it is stopped or the queue is empty.
+Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
+[panel/suitelife-auto.js](panel/suitelife-auto.js) and
+[panel/unzip.js](panel/unzip.js).
+
+**Set up once.**
+
+1. **Reviewer folder…** — pick your reviewer workspace: the folder holding
+   `CLAUDE.md`, `guideline/` and `check_gate.md`. Nothing of it is kept in
+   the extension; it is read from the folder at the start of each run, so
+   editing a rule there changes the next run. Chrome asks for leave to write
+   to it once per browser session, when Start is pressed.
+2. A `.env` file with `ANTHROPIC_API_KEY=…`, beside `manifest.json` or in
+   the reviewer folder. [.env.example](.env.example) lists the optional
+   settings: the analysis model (`claude-opus-5-5`), the notes model
+   (`claude-sonnet-5-5`), the effort, and the minutes entered as the review
+   time (25). `.env` is git-ignored. Reload the extension after editing it.
+
+**Each task**, with the step shown in the log under the button:
+
+1. **The last-round notice.** A task at its revision limit opens under
+   *Maximum Revisions Reached*. Its words are kept and **I understand** is
+   pressed. They lead the Content block, the review is told Needs Revision
+   is not on offer, and a Needs Revision verdict is refused for that task. A
+   plain **Catch review** does the same.
+2. **Catch**, as Catch review does, checks first if that box is ticked.
+3. **The zips.** Each uploaded zip's Download button is pressed; the address
+   Chrome is given is read into the reviewer folder's `new task/` instead,
+   and Chrome's own copy is cancelled. The first upload field is the
+   original, any other the fixed zip. Once they are in, every other `.zip`
+   in `new task/` is deleted.
+4. **The review.** The zips are read in the panel — nothing is unpacked or
+   run — and Claude reviews the task against the folder's instructions,
+   reading files, searching and diffing through tools. A second model
+   writes the `notes` from its findings, by the folder's *Notes writing
+   rules*; the text is checked (status line, ten sentences, twenty words,
+   no brackets, colons or rubric words) and sent back once if it fails.
+   `new task/_review/` gets `form.txt` (the catch), `notes.md` and
+   `submit_block.json`, and `auto_reviews/` one JSON record per task.
+5. **The fill**, typed at the Pace and Delay set on the Input tab.
+6. **Submit**, then four to five seconds later **Continue to review**, and
+   the next task starts at step 1.
+
+**It stops, form filled and unsubmitted, when** the review has something to
+ask — every place the folder's instructions say to stop and ask the user,
+such as a disagreement with Final Grading or an Accept the round gate
+blocks; when an answer did not go in or a reviewer question is still open;
+or when the notes have no valid status line. The log says which. Untick
+**Submit, press Continue to review…** to have it stop after every fill.
+
+**Nothing is run.** A panel has no shell: no Docker, no WSL, no Harbor, and
+`tools/*.py` are not executed — the model does `quick_gate.py`'s checks by
+reading, and the humanizer pass is not ported. What only a run could settle
+is left as a question in `notes.md`.
+
+The panel must stay open on the task's tab while it runs. The notice, the
+Download flow and the Continue button were built from their descriptions,
+not from a saved page.
+
 ## Gondolin tasks
 
 A Gondolin task is a design datapoint: someone needs an Office template
@@ -1371,7 +1433,8 @@ two notes boxes are matched by the words *reject* and *revis*.
 
 ## Files
 
-- [manifest.json](manifest.json) — MV3 manifest, `activeTab` + `scripting` + `storage` + `sidePanel`
+- [manifest.json](manifest.json) — MV3 manifest, `activeTab` + `scripting` + `storage` + `sidePanel`, and for the
+  Suite Life auto review `downloads` and access to `api.anthropic.com` and the S3 hosts the zips come from
 - [background.js](background.js) — opens the side panel when the toolbar icon is
   clicked, one per tab; keeps time for a page whose tab is in the background, and
   holds the keepalive port a running page connects to
@@ -1396,6 +1459,7 @@ classic scripts sharing one global scope:
 | [copperhead.js](content/copperhead.js) | Copperhead: the task brief, uploads, notes, the review form, loose wording, and its fill |
 | [suitelife.js](content/suitelife.js) | Suite Life: the task facts, the Task Report as Markdown, the previous round's feedback, the uploads, the form (segments, checks, confirmations), and its fill, rich text included |
 | [suitelife-review.js](content/suitelife-review.js) | Suite Life's Reviewer tab: the Review stage — the submission read with its locks, the Reviewer Feedback questions (verdict, notes, requirements or error categories, rebuttal, the quality scale, time) and their fill, built on suitelife.js |
+| [suitelife-auto.js](content/suitelife-auto.js) | Suite Life's auto review, on the page: the revision-limit notice, the zips' Download buttons, Submit and Continue to review, as commands |
 | [gondolin.js](content/gondolin.js) | Gondolin: the task number, the metadata with its domain-to-subdomain table, the uploads, the quality check, the rubric list (add, delete, category, importance), and its fill |
 | [telemanus.js](content/telemanus.js) | Telemanus: the form-block layout, the video link, the assets, the question groups (taxonomy, choices, the model check, the AI proposal answered "No", the Difficulty check), and its fill |
 | [telemanus-review.js](content/telemanus-review.js) | Telemanus's Review stage: the Review Decision group — the verdict, the notes box that follows it, the review time — read on a catch and written by the Reviewer tab's fill |
@@ -1416,6 +1480,8 @@ classic scripts sharing one global scope:
 | [telemanus-review.js](panel/telemanus-review.js) | Telemanus's Reviewer tab — the Review Decision in the Content block, the review fill's status line and template |
 | [telemanus.js](panel/telemanus.js) | Telemanus's — the Content block, the include-the-form toggle, and the two check toggles |
 | [main.js](panel/main.js) | the panel itself: tabs, the project chooser, Catch and Type, the per-tab session — it names no project |
+| [unzip.js](panel/unzip.js) | reading a zip in the panel, and a line diff |
+| [suitelife-auto.js](panel/suitelife-auto.js) | Suite Life's auto review: the reviewer folder, the zips, the review through the Claude API, the notes and their check, then fill, Submit and Continue, in a loop |
 
 To add a project: a `content/<name>.js` that registers a reader (and a filler,
 if it has one) in `PAGE_PROJECTS`, a `panel/<name>.js` that registers its

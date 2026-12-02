@@ -582,3 +582,48 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
   min-height: 200px;
   height: auto;
 }
+
+/* ---------- Suite Life, Reviewer: the auto review ---------- */
+
+.auto {
+  margin-top: 10px;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+}
+
+.auto-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.auto-title { font-weight: 600; font-size: 12px; margin-right: auto; }
+
+.auto-folder {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.auto .check { margin: 0 0 8px; }
+.auto-start { width: 100%; }
+
+.auto-log {
+  margin: 8px 0 0;
+  max-height: 150px;
+  overflow: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

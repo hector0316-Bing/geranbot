@@ -86,6 +86,13 @@ function renderSlReview(c) {
   if (c.timeLeft) head.push(`Time left: ${c.timeLeft}`);
   out.push(head.join('\n') + '\n');
 
+  // The last round: what the page said about it leads everything.
+  if (c.revisionLimit) {
+    part(c.revisionLimit.title, [c.revisionLimit.text,
+      c.revisionLimit.verdicts?.length ? `Verdicts on offer: ${c.revisionLimit.verdicts.join(', ')}` : '']
+      .filter(Boolean).join('\n'));
+  }
+
   for (const fb of c.previousFeedback || []) part(fb.label, fb.text);
 
   // The checks' answers lead: they are what the catch pressed for.
@@ -150,6 +157,7 @@ function slReviewCatchStatus(data, meta) {
   bits.push(`${meta.fields} reviewer question${meta.fields === 1 ? '' : 's'}`);
   let msg = `Caught ${bits.join(', ')}${data.fileName ? ` for ${data.fileName}` : ''}.`;
   if (meta.feedback) msg += '\nThis task came back with grading feedback from a previous round — it is at the top.';
+  if (meta.lastRound) msg += '\nLast round — the revision limit is reached, so Needs Revision is not on offer.';
   msg += meta.verdict ? `\nVerdict so far: ${meta.verdict}.` : '\nNo verdict chosen yet.';
   if (meta.fields) {
     msg += meta.answered

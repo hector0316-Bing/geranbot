@@ -290,6 +290,9 @@ async function slrRunChecksFirst({ timeout = 300000 } = {}) {
 }
 
 async function readSlReview(options = {}) {
+  // A task on its last round opens under a notice; nothing behind it can be
+  // pressed until it is acknowledged, and what it says decides the verdict.
+  const limit = await slrAcknowledgeLimit();
   await openSlEvaluation();
   await openNotes();
   const opened = await expandEverything();
@@ -360,6 +363,16 @@ async function readSlReview(options = {}) {
   content.submission = submission;
   content.review = review.length === 1 ? review[0] : { name: 'Reviewer Feedback', fields: review.flatMap((s) => s.fields) };
   if (verdict) content.verdict = verdict;
+  // The last round: the notice said so, or Needs Revision is not on offer.
+  const offered = slrVerdictOptions();
+  const noRevision = offered.length > 0 && !offered.some((o) => /revis/i.test(o.text) && !o.disabled);
+  if (limit.seen || noRevision) {
+    content.revisionLimit = {
+      title: limit.title || 'Maximum Revisions Reached',
+      text: limit.text || 'The page does not offer Needs Revision on this task.',
+      verdicts: offered.filter((o) => !o.disabled).map((o) => o.text)
+    };
+  }
 
   const data = { project: 'suitelife', stage: 'review' };
   if (uid) data.uid = uid;
@@ -376,6 +389,7 @@ async function readSlReview(options = {}) {
       fields: questions.length,
       answered: questions.filter((q) => slIsAnswered(q.answer)).length,
       verdict,
+      lastRound: !!content.revisionLimit,
       submitted,
       submittedAnswered,
       notes: notes.length,
