@@ -160,6 +160,18 @@
         <input type="checkbox" id="slAutoSubmit" checked>
         Submit, press Continue to review, and go on to the next task
       </label>
+      <label class="auto-next">
+        Next task after
+        <select id="slAutoNext" title="How long to wait after Submit before pressing Continue to review. Each wait is a random length within the range.">
+          <option value="4-5">4 – 5 s</option>
+          <option value="5-10" selected>5 – 10 s</option>
+          <option value="10-20">10 – 20 s</option>
+          <option value="20-30">20 – 30 s</option>
+          <option value="30-60">30 s – 1 min</option>
+          <option value="60-120">1 – 2 min</option>
+          <option value="120-300">2 – 5 min</option>
+        </select>
+      </label>
       <button id="slAutoStart" class="primary auto-start" type="button">Start auto review</button>
       <pre id="slAutoLog" class="auto-log" hidden></pre>
     </div>

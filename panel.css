@@ -646,3 +646,21 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
 }
 
 .auto .hint { margin: 3px 0 8px; min-height: 0; }
+
+.auto-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.auto-next select {
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}

@@ -1185,8 +1185,10 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    `new task/_review/` gets `form.txt` (the catch), `notes.md` and
    `submit_block.json`, and `auto_reviews/` one JSON record per task.
 5. **The fill**, typed at the Pace and Delay set on the Input tab.
-6. **Submit**, then four to five seconds later **Continue to review**, and
-   the next task starts at step 1.
+6. **Submit**, then **Continue to review** after the wait chosen under
+   **Next task after** — 4–5 s, **5–10 s (default)**, 10–20 s, 20–30 s,
+   30 s–1 min, 1–2 min or 2–5 min. Each wait is a random length within the
+   range, shown in the log, and the next task starts at step 1.
 
 **It stops, form filled and unsubmitted, when** the review has something to
 ask — every place the folder's instructions say to stop and ask the user,

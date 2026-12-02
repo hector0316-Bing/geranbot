@@ -12,8 +12,8 @@
       instructions (CLAUDE.md, guideline/, check_gate.md), reading the zips
       through tools, and a second model writes the notes;
    5. the answers are typed into Reviewer Feedback;
-   6. Submit is pressed, then four to five seconds later Continue to review,
-      and the next task starts at 1.
+   6. Submit is pressed, then, after a random wait within the range chosen,
+      Continue to review, and the next task starts at 1.
 
    The reviewer folder is the user's own workspace, picked once: nothing of
    it is kept in the extension. The API key is read from a .env file in the
@@ -950,8 +950,12 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
     else {
       record.submitted = true;
       await slaWrite(recordPath, `${JSON.stringify(record, null, 2)}\n`);
-      await slaSleep(4000 + Math.random() * 1000, signal);
-      slaLog('Submitted. Looking for Continue to review…');
+      // A wait of a different length each time, within the range chosen.
+      const [lo, hi] = ($('slAutoNext').value || '5-10').split('-').map(Number);
+      const pauseMs = Math.round((lo + Math.random() * (hi - lo)) * 1000);
+      slaLog(`Submitted. Waiting ${(pauseMs / 1000).toFixed(1)} s before Continue to review…`);
+      await slaSleep(pauseMs, signal);
+      slaLog('Looking for Continue to review…');
       const next = await slaCommand('continueReview', { timeout: 45000 });
       if (!next.pressed) throw new Error('Submit was pressed, but no "Continue to review" button appeared. Check the page.');
       slaLog(`Pressed "${next.text}".`);
@@ -1046,7 +1050,16 @@ $('slAutoKey').addEventListener('change', async () => {
   slaShowKey();
 });
 
+$('slAutoNext').addEventListener('change', () => {
+  chrome.storage.local.set({ slAutoNext: $('slAutoNext').value });
+});
+
 (async () => {
+  try {
+    const saved = (await chrome.storage.local.get('slAutoNext')).slAutoNext;
+    if (saved) $('slAutoNext').value = saved;
+    if (!$('slAutoNext').value) $('slAutoNext').value = '5-10';
+  } catch { /* the default stands */ }
   try { slaFolder = (await slaStored()) || null; } catch { slaFolder = null; }
   slaShowFolder();
   slaShowKey();
