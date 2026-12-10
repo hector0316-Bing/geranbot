@@ -1170,7 +1170,8 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    is kept in the extension's local storage on this computer, or leave the
    box empty and put a `.env` file with `ANTHROPIC_API_KEY=…` beside
    `manifest.json` or in the reviewer folder. A typed key wins. [.env.example](.env.example) lists the optional
-   settings: the model (`claude-opus-5-5`), the effort, and the minutes
+   settings: the review model (`claude-opus-5-5`), the notes model
+   (`claude-sonnet-5-5`), the effort, and the minutes
    entered as the review time (25). `.env` is git-ignored. Reload the extension after editing it.
 
 **Each task**, with the step shown in the log under the button:
@@ -1192,18 +1193,24 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    in `new task/` is deleted. When the task is submitted its own zips are
    deleted too, so the folder holds no zips when the next task's arrive; a
    task left unsubmitted keeps its zips for you to look at.
-4. **The review.** The zips are read in the panel — nothing is unpacked or
-   run — and Claude reviews the task against the folder's instructions,
-   reading files, searching and diffing through tools. The same model
-   writes the `notes` itself, by the folder's *Notes writing rules*, as it
-   would in your own Claude Code session; the text is checked (status line,
-   ten sentences, twenty words, no brackets, colons or rubric words) and
-   sent back to it once, in the same conversation, if it fails. Nothing asks
-   the model to write out its reasoning or working notes for another model:
-   a request like that was declined by the API's `reasoning_extraction`
-   safeguard. `new task/_review/` gets `form.txt` (the catch), `notes.md`
-   (put together by the panel from the verdict, the findings and the notes)
-   and `submit_block.json`, and `auto_reviews/` one JSON record per task.
+4. **The review, then the notes** — two models, as the folder's *Model
+   routing* asks. The zips are read in the panel — nothing is unpacked or
+   run — and **Opus** reviews the task against the folder's instructions,
+   reading files, searching and diffing through tools. It hands over the
+   decision and the findings (where, what, why it matters, the fix, and
+   what was checked and holds); it writes no prose. **Sonnet** then writes
+   the `notes` from those facts alone, under the folder's *Notes writing
+   rules* section, `strong_human_voice.md` and `voice_check_gate.md`. Its
+   text is checked (status line, ten sentences, twenty words, no brackets,
+   colons or rubric words) and sent back to it once if it fails; a hard
+   failure, or notes that came from a model that is not a Sonnet, holds the
+   task for you. Opus is never told that another model will use its
+   output, and is never asked for its reasoning or working notes: a request
+   like that was declined by the API's `reasoning_extraction` safeguard.
+   `new task/_review/` gets `form.txt` (the catch), `notes.md` (put
+   together by the panel from the verdict, the findings and the notes, with
+   both models' IDs) and `submit_block.json`, and `auto_reviews/` one JSON
+   record per task.
 5. **The wait before filling**, chosen under **Fill the form after** — no
    wait, 2–3 min, about 5, **about 10 (default, 9–11 min)**, about 15 or
    about 20 minutes. Each wait is a random length within its range, and the
