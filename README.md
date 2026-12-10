@@ -1205,6 +1205,9 @@ remaining.* Its **OK** is pressed, the tab is sent to the project page
 (`SL_PROJECT_URL`) and **Begin review** is pressed there. If no task opens,
 that is done again every 10 minutes (`SL_RETRY_MINUTES`) until one does,
 and the loop carries on from step 1. Stop ends the wait at once.
+The same happens when the tab shows no review task within a minute —
+started on the project page, on the empty-queue message, or anywhere else —
+and a try that fails on the way is logged and the next one still made.
 
 **It stops, form filled and unsubmitted, when** the review has something to
 ask — every place the folder's instructions say to stop and ask the user,

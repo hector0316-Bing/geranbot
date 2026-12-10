@@ -200,15 +200,26 @@ async function slrContinue({ timeout = 45000 } = {}) {
 // is nothing left to review.
 const SLR_DONE = /no\s+assignments?\s+remaining/i;
 
+// The deepest visible element that says it. The words may be split over
+// tags ("All done!<br>No assignments remaining."), so it is the element none
+// of whose children says it, not one with no children at all.
+function slrDoneLine() {
+  if (!SLR_DONE.test(document.body?.textContent || '')) return null;
+  const says = (el) => SLR_DONE.test(el.textContent || '');
+  return Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, [role="heading"], [role="alert"], [role="status"], p, div, span, strong, b'))
+    .find((el) => says(el) && !Array.from(el.children).some(says) && isVisible(el)) || null;
+}
+
+// The notice: its dialog, else the smallest block round the words that has a
+// button, else - a message with no button to press - the words themselves.
 function slrDoneDialog() {
   const dialog = openDialog();
   if (dialog && SLR_DONE.test(dialog.textContent || '')) return dialog;
-  const line = Array.from(document.querySelectorAll('h1, h2, h3, h4, [role="heading"], p, div, span'))
-    .find((el) => !el.children.length && SLR_DONE.test(el.textContent || '') && isVisible(el));
+  const line = slrDoneLine();
   for (let el = line?.parentElement, i = 0; el && el !== document.body && i < 8; el = el.parentElement, i++) {
     if (el.querySelector('button')) return el;
   }
-  return null;
+  return line;
 }
 
 function slrDoneRank(t) {

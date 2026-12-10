@@ -207,8 +207,10 @@ async function slaCommand(name, args = {}) {
 }
 
 // The next task: a Review page that is not the one just submitted, or the
-// revision-limit notice in front of one.
-async function slaAwaitTask(previousUid, timeout = 120000) {
+// revision-limit notice in front of one. Also an empty queue's notice, or the
+// project page. Null when the tab shows none of these in time: whatever it
+// shows, there is no task on it.
+async function slaAwaitTask(previousUid, timeout = 60000) {
   const start = Date.now();
   for (;;) {
     slaCheckStop();
@@ -221,14 +223,12 @@ async function slaAwaitTask(previousUid, timeout = 120000) {
       // The project page, with its way into the queue and no task.
       if (s.beginOffered && !s.review) return s;
     } catch { /* the page is still loading */ }
-    if (Date.now() - start > timeout) {
-      throw new Error(previousUid
-        ? 'No new task appeared after Continue to review - the queue may be empty.'
-        : 'This tab does not show a Suite Life review task.');
-    }
+    if (Date.now() - start > timeout) return null;
     await slaSleep(1000, slaRun.abort.signal);
   }
 }
+
+const slaIsTask = (s) => !!(s && s.review && s.uid && !s.doneOpen);
 
 // The page's state once `ready` says so, or null when the time runs out.
 async function slaSettle(ready, timeout = 45000) {
@@ -249,49 +249,72 @@ async function slaDismissDone() {
     const d = await slaCommand('acknowledgeDone');
     if (d.seen) {
       slaLog(`"${d.text.replace(/\s*\n\s*/g, ' ').slice(0, 120)}"`
-        + (d.pressed ? ` — "${d.pressed}" pressed.` : ' — its button could not be found.'));
+        + (d.pressed ? ` — "${d.pressed}" pressed.` : ' — no button on it to press.'));
     }
     return d.seen;
   } catch { return false; /* the page went as it was pressed */ }
 }
 
-// The queue is empty. The project page is opened and Begin review pressed,
-// again every few minutes, until a review task comes up.
+const slaSameUrl = (a, b) => String(a || '').split(/[?#]/)[0].replace(/\/$/, '')
+  .startsWith(String(b || '').split(/[?#]/)[0].replace(/\/$/, ''));
+
+// One try: the project page is opened and Begin review pressed. True when a
+// review task (or the revision-limit notice in front of one) came up.
+async function slaTryBegin(url) {
+  const signal = slaRun.abort.signal;
+  await slaDismissDone();
+  await chrome.tabs.update(slaRun.tabId, { url });
+  // The old page must be gone before it is asked: what it says is not the
+  // project page's answer.
+  await slaSleep(1500, signal);
+  for (let i = 0; i < 30; i++) {
+    if ((await chrome.tabs.get(slaRun.tabId)).status === 'complete') break;
+    await slaSleep(1000, signal);
+  }
+  await slaSleep(1500, signal);
+  // The project page has loaded once its button shows; an empty queue's
+  // message may well be showing beside it, so that is not waited on.
+  const ready = (s) => slaIsTask(s) || s.limitOpen || (s.beginOffered && slaSameUrl(s.href, url));
+  let at = await slaSettle(ready, 60000);
+  // An empty queue's notice may be in front of the button.
+  if (!at && await slaDismissDone()) at = await slaSettle(ready, 10000);
+  if (slaIsTask(at) || at?.limitOpen) { slaLog('A review task is open.'); return true; }
+  if (!at) { slaLog('No "Begin review" button on the project page.'); return false; }
+  if (at.doneOpen) await slaDismissDone();
+  // A page that goes as the button is pressed cannot answer; it was pressed.
+  const begun = await slaCommand('beginReview', { timeout: 5000 })
+    .catch(() => ({ pressed: true, text: 'Begin review' }));
+  if (!begun.pressed) { slaLog('The "Begin review" button went before it could be pressed.'); return false; }
+  slaLog(`Pressed "${begun.text}".`);
+  await slaSleep(2000, signal);
+  const next = await slaSettle((s) => s.doneOpen || s.limitOpen || slaIsTask(s), 60000);
+  if (next && !next.doneOpen) { slaLog('A new review task opened.'); return true; }
+  if (next?.doneOpen) await slaDismissDone();
+  return false;
+}
+
+// No task: the queue is empty, or the tab is somewhere else. The project page
+// is opened and Begin review pressed, again every few minutes, until a review
+// task comes up. A try that fails for any reason but Stop is only logged: the
+// next one is still made.
 async function slaWaitForWork(cfg) {
   const signal = slaRun.abort.signal;
   const every = Math.max(1, Number(cfg.SL_RETRY_MINUTES) || 10);
   const url = cfg.SL_PROJECT_URL;
-  const task = (s) => s.review && s.uid && !s.doneOpen;
 
   for (let n = 1; ; n++) {
     slaCheckStop();
-    await slaDismissDone();
-    await slaSleep(1000, signal);
-
-    slaLog(`No assignments left. Opening the project page (try ${n})…`);
-    await chrome.tabs.update(slaRun.tabId, { url });
-    await slaSleep(2500, signal); // the old page must be gone before it is asked
-    const at = await slaSettle((s) => s.doneOpen || task(s)
-      || (s.beginOffered && s.href.split(/[?#]/)[0].replace(/\/$/, '') === url.replace(/\/$/, '')), 45000);
-
-    if (at && task(at)) return slaLog('A review task is open.');
-    if (at?.beginOffered && !at.doneOpen) {
-      const begun = await slaCommand('beginReview');
-      if (begun.pressed) {
-        slaLog(`Pressed "${begun.text}".`);
-        await slaSleep(1500, signal);
-        const next = await slaSettle((s) => s.doneOpen || s.limitOpen || task(s), 45000);
-        if (next && !next.doneOpen) return slaLog('A new review task opened.');
-        if (next?.doneOpen) await slaDismissDone();
-      }
-    } else if (at?.doneOpen) {
-      await slaDismissDone();
-    } else {
-      slaLog('No "Begin review" button on the project page.');
+    slaLog(`No review task. Opening the project page to press Begin review (try ${n})…`);
+    try {
+      if (await slaTryBegin(url)) return;
+    } catch (e) {
+      if (signal.aborted || e.message === 'Stopped.') throw e;
+      // A tab that has gone cannot be waited on.
+      try { await chrome.tabs.get(slaRun.tabId); } catch { throw new Error('The Suite Life tab was closed.'); }
+      slaLog(`That try failed: ${e.message}`);
     }
-
     const again = new Date(Date.now() + every * 60000);
-    slaLog(`Still no task. Pressing Begin review again in ${every} min, at ${again.toTimeString().slice(0, 5)}.`);
+    slaLog(`Still no task. Trying again in ${every} min, at ${again.toTimeString().slice(0, 5)}.`);
     await slaSleep(every * 60000, signal);
   }
 }
@@ -941,17 +964,23 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
   const signal = slaRun.abort.signal;
 
   slaLog('Waiting for the task page…');
-  const first = await slaAwaitTask(previousUid);
-  if (first.doneOpen || (first.beginOffered && !first.review)) {
-    await slaWaitForWork(cfg);
-    previousUid = null; // whatever opens after an empty queue is new
+  // Until a task is on the page. Anything else - an empty queue's notice, the
+  // project page, or a page that is none of these - is waited out: Begin
+  // review is pressed, and pressed again every few minutes.
+  for (;;) {
+    const first = await slaAwaitTask(previousUid);
+    if (!first || first.doneOpen || (first.beginOffered && !first.review)) {
+      await slaWaitForWork(cfg);
+      previousUid = null; // whatever opens after an empty queue is new
+    }
+    const limit = await slaCommand('acknowledgeLimit', { timeout: 4000 }).catch(() => ({ seen: false }));
+    if (limit.seen && !limit.earlier) {
+      slaLog(`"${limit.title}" — read${limit.dismissed ? ` and "${limit.pressed}" pressed` : ', but its button could not be pressed'}.`);
+      if (!limit.dismissed) throw new Error('The revision-limit notice is still up; acknowledge it and start again.');
+    }
+    if (slaIsTask(await slaAwaitTask(previousUid))) break;
+    slaLog('The task did not open.');
   }
-  const limit = await slaCommand('acknowledgeLimit', { timeout: 4000 });
-  if (limit.seen && !limit.earlier) {
-    slaLog(`"${limit.title}" — read${limit.dismissed ? ` and "${limit.pressed}" pressed` : ', but its button could not be pressed'}.`);
-    if (!limit.dismissed) throw new Error('The revision-limit notice is still up; acknowledge it and start again.');
-  }
-  await slaAwaitTask(previousUid);
 
   slaLog('Catching the review page (the checks are pressed and waited for first)…');
   if (mine()) { showTab('tabCatch'); showSkeleton(true); }
