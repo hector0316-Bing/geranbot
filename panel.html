@@ -104,6 +104,14 @@
           to the AI proposal and Check feedback. On a Review, catches the
           submission and writes the verdict, its notes and the time.</span>
       </button>
+      <button class="pick-card" type="button" data-project="telemanus_openended">
+        <span class="pick-name">Telemanus Open-ended</span>
+        <span class="pick-note">Open video question tasks — Submission. Catches
+          the video link and the assets, with or without the submit form, and
+          writes five questions back: taxonomy, question, correct answer,
+          accepted variants, timestamps and grading note, running Check the
+          Model, the checks and the Grading Note prompt in their places.</span>
+      </button>
     </div>
 
     <p id="pickHint" class="hint"></p>
@@ -111,7 +119,7 @@
 
   <section id="viewCatch" class="view" role="tabpanel" aria-labelledby="tabCatch">
     <div class="catch-head">
-    <label class="check not-rudder not-terminus not-copperhead not-suitelife not-telemanus">
+    <label class="check not-rudder not-terminus not-copperhead not-suitelife not-telemanus not-toe">
       <input type="checkbox" id="runChecks" checked>
       Run the feedback checks first
     </label>
@@ -123,6 +131,11 @@
 
     <label class="check only-telemanus">
       <input type="checkbox" id="tmForm" checked>
+      Include the submit form
+    </label>
+
+    <label class="check only-toe">
+      <input type="checkbox" id="toeForm" checked>
       Include the submit form
     </label>
 
@@ -359,6 +372,32 @@
       left out is left alone; Submit is never pressed.
     </p>
 
+    <label class="check only-toe">
+      <input type="checkbox" id="toeModel" checked>
+      Press Run on Check the Model and wait for its five answers
+    </label>
+    <label class="check only-toe">
+      <input type="checkbox" id="toeChecks" checked>
+      Press Run the checks on each question and on Group Checks, and report pass or fail
+    </label>
+    <label class="check only-toe">
+      <input type="checkbox" id="toeGrading" checked>
+      Press Run Grading Note Prompt, and paste its note into Override where the JSON gives none
+    </label>
+    <button id="toeCopyChecks" class="link only-toe" hidden>Copy check results</button>
+
+    <p class="hint only-toe">
+      <code>"group_type"</code> goes first, then each row of
+      <code>"questions"</code> in the page's own order:
+      <code>"taxonomy"</code> (<code>{"Level": …, "Secondhead": …}</code>,
+      or a list in order), <code>"question"</code>,
+      <code>"correct_answer"</code>, <code>"accepted_variants"</code> (a
+      list), <code>"timestamps"</code> and <code>"grading_note"</code> (what
+      goes in Grading Note Override). Then <code>"group_structure"</code>,
+      <code>"reasoning_steps"</code> and <code>"time_spent"</code>. Anything
+      left out is left alone; Submit is never pressed.
+    </p>
+
     <label class="check only-suitelife only-sl-submission">
       <input type="checkbox" id="slRunChecks" checked>
       Run Static Checks once Files Changed (or, without it, Comments for Reviewer) is typed, then Instruction Review once it all passes
@@ -416,6 +455,7 @@
 <script src="panel/gondolin.js"></script>
 <script src="panel/telemanus.js"></script>
 <script src="panel/telemanus-review.js"></script>
+<script src="panel/telemanus-openended.js"></script>
 <script src="panel/main.js"></script>
 <!-- After main.js: it runs the panel's own catch and fill. -->
 <script src="panel/unzip.js"></script>

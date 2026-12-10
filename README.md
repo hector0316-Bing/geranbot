@@ -2,12 +2,13 @@
 
 Chrome extension (MV3) that runs in the browser's **side panel**. It reads a
 task page into one copyable block, and writes an answer back into it one field
-at a time, at a human pace. Seven projects are handled: **Geranium**'s criteria
+at a time, at a human pace. Eight projects are handled: **Geranium**'s criteria
 and rubric pages, **Rudder**'s preference comparisons, **Terminus-3rd**'s
 Terminal Bench 3.0 tasks, which are only read, **Copperhead**'s asset and
 workflow validation reviews, **Suite Life**'s coding-task reviews, at
 both their Submission and their Review stage, **Gondolin**'s Office
-template redesign tasks, and **Telemanus**'s video question tasks.
+template redesign tasks, **Telemanus**'s video question tasks, and
+**Telemanus Open-ended**'s open video question tasks.
 
 ## Install
 
@@ -24,7 +25,7 @@ the page scrolls. Drag its inner edge to resize. Needs Chrome 116 or newer.
 Nothing runs until you open the panel — the page script is injected on demand
 under `activeTab`, so the extension has no access to any other site.
 
-## Seven projects
+## Eight projects
 
 Before anything else the panel asks which project the task belongs to, and the
 answer holds for that tab:
@@ -49,9 +50,13 @@ answer holds for that tab:
 - **Telemanus** — video question tasks: a video, an AI-generated idea per
   question, and a form of five multiple-choice questions. **Telemanus tasks**,
   near the end, is about those.
+- **Telemanus Open-ended** — a different project from Telemanus, on the same
+  kind of video: five open questions, each with one short correct answer,
+  accepted variants, timestamps and a grading note. **Telemanus Open-ended
+  tasks**, near the end, is about those.
 
 The page usually says which it is — Geranium by its criteria list or its "In
-this refinery / prompt generation project" blurb, Gondolin by its rubric criteria list, Telemanus by its video player and question groups, Suite Life by its "Suite
+this refinery / prompt generation project" blurb, Gondolin by its rubric criteria list, Telemanus Open-ended by its own blocks (Correct Answer, Accepted Variants, Grading Note — the sidebar names them even on the page before the form), Telemanus by its video player and question groups, Suite Life by its "Suite
 Life task" upload, Terminus by its feedback boxes, Copperhead by its task brief (Task ID beside the application used) or
 its "App and Asset Review" sections, Rudder by its "Rating Assessment" and "Overall preference" sections or
 its name in the heading — and whichever it looks like is marked **on this
@@ -1429,6 +1434,86 @@ saying which tab to switch to.
 Only the Accept state of the page has been seen; the headings of the other
 two notes boxes are matched by the words *reject* and *revis*.
 
+## Telemanus Open-ended tasks
+
+A project of its own, not a stage of Telemanus, though its page looks alike:
+the same video player and form-block layout, but **five open questions** in
+place of eight lettered choices. Its code is in
+[content/telemanus-openended.js](content/telemanus-openended.js) and
+[panel/telemanus-openended.js](panel/telemanus-openended.js), and shares
+nothing with Telemanus's. Only the Submission page with the form on it has
+been seen.
+
+The form runs **Group Type**, the video, then five repeated **Write Your
+Question and Answer** entries, then **Group Design** (Group Structure,
+Reasoning Steps, Group Checks) and the time spent. Each entry is, in order:
+
+| block | what it is |
+|---|---|
+| Question Taxonomy | a **Level** segment, then a **Secondhead** segment that appears once a Level is chosen (and any later head, named in its testid) |
+| Question | text |
+| Correct Answer | text — one short answer |
+| Check the Model | a **Run** button; the model answers five times |
+| Difficulty and quality checks | **Run the checks**, once Check the Model is in |
+| Accepted Variants | a box per variant, **Add choice** for more, one optionally marked correct |
+| Timestamps & Notes | text, `mm:ss - mm:ss; note`, a line each |
+| Grading Note | a **Run Grading Note Prompt** button; the page writes the note |
+| Grading Note Override | text — the note, pasted as is or rewritten |
+
+### What a catch takes
+
+**Catch task** reads the UID, page indicator, time left, the **video link**
+(as Telemanus does) and the **assets** — the authoring guidance, the Group
+Type and the skill options. A task sent back for revision has its **Task
+overview** feedback caught as Telemanus's is. With **Include the submit
+form** ticked, a folded entry is opened and every question is read: the
+taxonomy as `{ "Level": …, "Secondhead": … }`, the question, correct answer,
+what the model check answered, the checks' result (or what they still wait
+on), the variants (and which is marked), the timestamps, the generated
+grading note and the override; then Group Design, Group Checks and the time.
+The taxonomy heads are gathered across all five entries, so every question's
+answers name `Secondhead` even where it has not appeared yet. No Run button is
+pressed by a catch.
+
+### Writing answers back
+
+```json
+"answers": {
+  "group_type": "coherence",
+  "questions": [
+    { "taxonomy": { "Level": "2. Temporal Dynamics", "Secondhead": "Frames & Audio" },
+      "question": "How many cups are on the table when…?",
+      "correct_answer": "3",
+      "accepted_variants": ["three", "3 cups"],
+      "correct_variant": "A",
+      "timestamps": "01:21 - 01:29; the cups are all in view",
+      "grading_note": "The answer must be 3. …" }
+  ],
+  "group_structure": "…",
+  "reasoning_steps": 3,
+  "time_spent": 90
+}
+```
+
+Each question is written in the page's own order. The taxonomy can also be a
+list in order or one `" > "` line; a Level is matched whole, without its
+number, or by its start. Three toggles on the Input tab decide what is run on
+the way:
+
+- **Check the Model** — Run is pressed and the five answers are waited out
+  (up to 5 minutes), once the block has held still.
+- **Run the checks** — on each question once its model check is done, and on
+  Group Checks after Reasoning Steps. Every result, passed or failed, goes in
+  the status line; when not all passed they are put on the clipboard, and
+  **Copy check results** copies them again.
+- **Grading Note prompt** — Run Grading Note Prompt is pressed and its note
+  waited for. With no `"grading_note"` in the JSON, that note is pasted into
+  Grading Note Override, as the page asks; with one, the JSON's is written.
+
+A run already answered is not pressed again unless this fill changed that
+question. More variants than boxes presses **Add choice**; fewer empties (or
+deletes) the boxes left over. Submit is never pressed.
+
 ## Notes on the page it drives
 
 - **Collapsed sections are expanded first.** Radix unmounts closed accordion
@@ -1477,6 +1562,7 @@ classic scripts sharing one global scope:
 | [suitelife-auto.js](content/suitelife-auto.js) | Suite Life's auto review, on the page: the revision-limit notice, the zips' Download buttons, Submit and Continue to review, as commands |
 | [gondolin.js](content/gondolin.js) | Gondolin: the task number, the metadata with its domain-to-subdomain table, the uploads, the quality check, the rubric list (add, delete, category, importance), and its fill |
 | [telemanus.js](content/telemanus.js) | Telemanus: the form-block layout, the video link, the assets, the question groups (taxonomy, choices, the model check, the AI proposal answered "No", the Difficulty check), and its fill |
+| [telemanus-openended.js](content/telemanus-openended.js) | Telemanus Open-ended: the entries (taxonomy segments, question, correct answer, variants with Add choice, timestamps, grading note and override), its three Run buttons, and its fill |
 | [telemanus-review.js](content/telemanus-review.js) | Telemanus's Review stage: the Review Decision group — the verdict, the notes box that follows it, the review time — read on a catch and written by the Reviewer tab's fill |
 | [main.js](content/main.js) | which project a page is, and the messages from the panel, looked up in `PAGE_PROJECTS` |
 
@@ -1494,6 +1580,7 @@ classic scripts sharing one global scope:
 | [gondolin.js](panel/gondolin.js) | Gondolin's — the Content block with the choices table, and the match-the-JSON toggle |
 | [telemanus-review.js](panel/telemanus-review.js) | Telemanus's Reviewer tab — the Review Decision in the Content block, the review fill's status line and template |
 | [telemanus.js](panel/telemanus.js) | Telemanus's — the Content block, the include-the-form toggle, and the two check toggles |
+| [telemanus-openended.js](panel/telemanus-openended.js) | Telemanus Open-ended's — the Content block, the include-the-form toggle, the three Run toggles, and the check results report |
 | [main.js](panel/main.js) | the panel itself: tabs, the project chooser, Catch and Type, the per-tab session — it names no project |
 | [unzip.js](panel/unzip.js) | reading a zip in the panel, and a line diff |
 | [suitelife-auto.js](panel/suitelife-auto.js) | Suite Life's auto review: the reviewer folder, the zips, the review through the Claude API, the notes and their check, then fill, Submit and Continue, in a loop |

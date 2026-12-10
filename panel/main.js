@@ -33,6 +33,7 @@ const PAGE_SCRIPTS = [
   'content/gondolin.js',
   'content/telemanus.js',
   'content/telemanus-review.js',
+  'content/telemanus-openended.js',
   'content/main.js'
 ];
 
