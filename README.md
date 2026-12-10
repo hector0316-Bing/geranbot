@@ -1215,7 +1215,7 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    wait, 2–3 min, about 5, **about 10 (default, 9–11 min)**, about 15 or
    about 20 minutes. Each wait is a random length within its range, and the
    log says how long and until when. A task that will be held for you (the
-   review wants you to look, or the notes failed their check) is filled at
+   verdict is in doubt, or the notes failed their check) is filled at
    once instead. Stop ends the wait.
 6. **The fill**, as chosen under **Enter the answers** — **Paste per field**
    (the default: each answer lands whole) or **Type per key**, as Entry does
@@ -1235,12 +1235,38 @@ The same happens when the tab shows no review task within a minute —
 started on the project page, on the empty-queue message, or anywhere else —
 and a try that fails on the way is logged and the next one still made.
 
-**It stops, form filled and unsubmitted, when** the review has something to
-ask — every place the folder's instructions say to stop and ask the user,
-such as a disagreement with Final Grading or an Accept the round gate
-blocks; when an answer did not go in or a reviewer question is still open;
-or when the notes have no valid status line. The log says which. Untick
-**Submit, press Continue to review…** to have it stop after every fill.
+**It stops, form filled and unsubmitted, when** the verdict is in doubt —
+a place the folder's instructions say to stop and ask the user whose answer
+could turn the verdict, such as a disagreement with Final Grading or an
+Accept the round gate blocks; when an answer did not go in or a reviewer
+question is still open; or when the notes failed their check. The log says
+which. Untick **Submit, press Continue to review…** to have it stop after
+every fill.
+
+**It does not stop for a question that cannot change the verdict** — one
+that could move only the score, a tier or a sentence of the notes, such as
+whether the Submitter's write-up is LLM-generated (score 1 under the admin
+ruling) when the files cannot settle it. The task is submitted with the
+review's decision as it stands; the question is written to the log, to
+`notes.md` under *Open questions, not held*, and to the `auto_reviews/`
+record as `openQuestions`, for you to read afterwards.
+
+**Tokens.** Each task's log ends its review with a line such as *Tokens: 41
+calls; input 1200 new, 95000 written to cache, 2100000 read from cache;
+38000 out, thinking included*. Every step of the review re-sends the whole
+conversation so far, so most input is cache reads, which cost a small part
+of normal input. To keep that down:
+- the workspace's documents are cached for an hour, not five minutes, so
+  the next task reads them from the cache instead of writing them again
+  after the wait before filling;
+- a tool step returns less at a time: `read_file` gives 400 lines unless
+  asked for more (at most 1500, and 40,000 characters), `grep` 100 matches,
+  `diff` 50,000 characters, and the first message lists 300 files a zip.
+  The model asks for the next part when it needs it, and what it did not
+  ask for is not re-sent on every later step.
+Two settings in `.env` trade depth for tokens, and are left as they were:
+`SL_REVIEW_EFFORT` (`high`; `medium` thinks less on each step) and
+`SL_MAX_TURNS` (90 steps at most).
 
 **It stops, form empty, when a model declines.** Anthropic's safety
 classifiers can decline a request (`stop_reason: "refusal"`); the request
