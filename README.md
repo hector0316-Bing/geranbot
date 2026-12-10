@@ -1170,9 +1170,8 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    is kept in the extension's local storage on this computer, or leave the
    box empty and put a `.env` file with `ANTHROPIC_API_KEY=…` beside
    `manifest.json` or in the reviewer folder. A typed key wins. [.env.example](.env.example) lists the optional
-   settings: the analysis model (`claude-opus-5-5`), the notes model
-   (`claude-sonnet-5-5`), the effort, and the minutes entered as the review
-   time (25). `.env` is git-ignored. Reload the extension after editing it.
+   settings: the model (`claude-opus-5-5`), the effort, and the minutes
+   entered as the review time (25). `.env` is git-ignored. Reload the extension after editing it.
 
 **Each task**, with the step shown in the log under the button:
 
@@ -1195,12 +1194,16 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    task left unsubmitted keeps its zips for you to look at.
 4. **The review.** The zips are read in the panel — nothing is unpacked or
    run — and Claude reviews the task against the folder's instructions,
-   reading files, searching and diffing through tools. A second model
-   writes the `notes` from its findings, by the folder's *Notes writing
-   rules*; the text is checked (status line, ten sentences, twenty words,
-   no brackets, colons or rubric words) and sent back once if it fails.
-   `new task/_review/` gets `form.txt` (the catch), `notes.md` and
-   `submit_block.json`, and `auto_reviews/` one JSON record per task.
+   reading files, searching and diffing through tools. The same model
+   writes the `notes` itself, by the folder's *Notes writing rules*, as it
+   would in your own Claude Code session; the text is checked (status line,
+   ten sentences, twenty words, no brackets, colons or rubric words) and
+   sent back to it once, in the same conversation, if it fails. Nothing asks
+   the model to write out its reasoning or working notes for another model:
+   a request like that was declined by the API's `reasoning_extraction`
+   safeguard. `new task/_review/` gets `form.txt` (the catch), `notes.md`
+   (put together by the panel from the verdict, the findings and the notes)
+   and `submit_block.json`, and `auto_reviews/` one JSON record per task.
 5. **The fill**, always **pasted per field** — each answer lands whole,
    never key by key, whatever Entry says on the Input tab — with the Delay
    set there between answers.
