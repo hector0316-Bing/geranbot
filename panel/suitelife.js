@@ -240,6 +240,8 @@ function slSetStage(value) {
     $('catch').textContent = PROJECTS.suitelife.catch;
     $('json').placeholder = PROJECTS.suitelife.placeholder;
   }
+  // Leaving the Reviewer stage leaves its Auto review tab too.
+  if (stage !== 'review' && typeof activeTabId === 'function' && activeTabId() === 'tabAuto') showTab('tabCatch');
 }
 
 for (const r of slStageRadios) {

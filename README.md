@@ -1147,9 +1147,11 @@ use; text is **typed per key** by default.
 
 ### Auto review
 
-On the Reviewer tab, under the Catch button, **Auto review** does the whole
-review, one task after another, until it is stopped. An empty queue is
-waited out.
+On the Reviewer stage, the **Auto review** tab — beside Catch and Input, and
+shown on that stage alone — does the whole review, one task after another,
+until it is stopped. An empty queue is waited out. The panel stays on the
+Auto review tab while it runs; each catch still lands on the Catch tab and
+each answers block on the Input tab, to look at whenever.
 Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
 [panel/suitelife-auto.js](panel/suitelife-auto.js) and
 [panel/unzip.js](panel/unzip.js).
@@ -1157,7 +1159,10 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
 **Set up once.**
 
 1. **Reviewer folder…** — pick your reviewer workspace: the folder holding
-   `CLAUDE.md`, `guideline/` and `check_gate.md`. Nothing of it is kept in
+   `CLAUDE.md`, `guideline/` and `check_gate.md` — for example
+   `…\Documents\Greeting File Writer\suitelife-reviewer`, not the `new task`
+   folder inside it. The zips go into its `new task` folder, and the panel
+   shows that as `suitelife-reviewer/new task`. Nothing of it is kept in
    the extension; it is read from the folder at the start of each run, so
    editing a rule there changes the next run. Chrome asks for leave to write
    to it once per browser session, when Start is pressed.
@@ -1179,7 +1184,11 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
 2. **Catch**, as Catch review does, checks first if that box is ticked.
 3. **The zips.** Each uploaded zip's Download button is pressed; the address
    Chrome is given is read into the reviewer folder's `new task/` instead,
-   and Chrome's own copy is cancelled. The first upload field is the
+   and Chrome's own copy is cancelled. It is caught while Chrome is still
+   choosing its file name and cancelled before the name is given back, so
+   Chrome's settings for downloads never come into it: no *Save as* dialog
+   even with *Ask where to save each file* on, no folder opened, nothing left
+   in Downloads. The first upload field is the
    original, any other the fixed zip. Once they are in, every other `.zip`
    in `new task/` is deleted. When the task is submitted its own zips are
    deleted too, so the folder holds no zips when the next task's arrive; a

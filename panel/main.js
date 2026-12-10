@@ -59,11 +59,13 @@ function showBusy(on, text) {
    Catching and filling are separate jobs, and each view owns the full height,
    so the open tab is the only thing that scrolls. */
 
-const TABS = [['tabCatch', 'viewCatch'], ['tabInput', 'viewInput']];
+const TABS = [['tabCatch', 'viewCatch'], ['tabInput', 'viewInput'], ['tabAuto', 'viewAuto']];
 
 function showTab(which) {
   // A project with nothing to type in has no Input tab to be on.
   if (PROJECTS[project]?.readOnly) which = 'tabCatch';
+  // The auto review belongs to Suite Life's Reviewer stage alone.
+  if (which === 'tabAuto' && !(project === 'suitelife' && slStage() === 'review')) which = 'tabCatch';
   for (const [tabId, viewId] of TABS) {
     const on = tabId === which;
     $(tabId).setAttribute('aria-selected', String(on));

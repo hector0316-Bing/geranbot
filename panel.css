@@ -590,7 +590,6 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
 /* ---------- Suite Life, Reviewer: the auto review ---------- */
 
 .auto {
-  margin-top: 10px;
   padding: 9px 10px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -618,9 +617,11 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
 .auto .check { margin: 0 0 8px; }
 .auto-start { width: 100%; }
 
+/* The log has the tab to itself, so it takes most of its height. */
 .auto-log {
   margin: 8px 0 0;
-  max-height: 150px;
+  max-height: calc(100vh - 360px);
+  min-height: 120px;
   overflow: auto;
   padding: 6px 8px;
   border: 1px solid var(--line);

@@ -103,7 +103,9 @@ async function slaStored(value) {
 }
 
 function slaShowFolder() {
-  $('slAutoFolderName').textContent = slaFolder ? slaFolder.name : 'no folder chosen';
+  // Where the zips go: the "new task" folder inside the one chosen.
+  $('slAutoFolderName').textContent = slaFolder ? `${slaFolder.name}/${SLA_TASK_DIR}` : 'no folder chosen';
+  $('slAutoFolderName').title = slaFolder ? `Zips are saved to "${slaFolder.name}/${SLA_TASK_DIR}"` : '';
 }
 
 async function slaAllowed(ask) {
@@ -331,43 +333,71 @@ function slaFromBase64(b64) {
 // One file: its Download button is pressed on the page, Chrome starts a
 // download, and the address it was given is read here into the reviewer
 // folder instead. Chrome's own copy is then cancelled and cleared away.
+//
+// It is caught while Chrome is still choosing the file's name
+// (onDeterminingFilename), and its name is not given back until it has been
+// cancelled. Chrome's "Ask where to save each file" dialog - and anything else
+// it does with a finished download - comes only after the name is settled, so
+// none of it happens: the zip goes to the reviewer folder alone.
 async function slaFetchZip(file) {
-  let listener;
+  let onCreated;
+  let onName;
+  let suggest = null; // Chrome waits on this download's name until it is called
+  let mine = null;
   const started = new Promise((resolve, reject) => {
-    listener = (item) => resolve(item);
-    chrome.downloads.onCreated.addListener(listener);
+    const take = (item) => {
+      if (!mine) { mine = item.id; resolve(item); }
+      return item.id === mine;
+    };
+    onCreated = (item) => { take(item); };
+    onName = (item, give) => {
+      // Any other download goes on as usual.
+      if (!take(item)) { give(); return false; }
+      suggest = give;
+      return true; // the name is given later, once the download is cancelled
+    };
+    chrome.downloads.onCreated.addListener(onCreated);
+    chrome.downloads.onDeterminingFilename?.addListener(onName);
     setTimeout(() => reject(new Error(`Pressed Download for "${file.name}", but no download started.`)), 30000);
   });
+  started.catch(() => {}); // a press that failed is reported by its own error
+
   let item;
   try {
     await slaCommand('pressDownload', { index: file.index });
     item = await started;
-  } finally {
-    chrome.downloads.onCreated.removeListener(listener);
-  }
 
-  const url = item.finalUrl || item.url || '';
-  let bytes;
-  try {
-    if (/^https?:/i.test(url)) {
-      const res = await fetch(url, { signal: slaRun.abort.signal });
-      if (!res.ok) throw new Error(`the address answered ${res.status}`);
-      bytes = new Uint8Array(await res.arrayBuffer());
-    } else {
-      bytes = slaFromBase64((await slaCommand('fetchBytes', { url })).base64);
+    const url = item.finalUrl || item.url || '';
+    let bytes;
+    try {
+      if (/^https?:/i.test(url)) {
+        const res = await fetch(url, { signal: slaRun.abort.signal });
+        if (!res.ok) throw new Error(`the address answered ${res.status}`);
+        bytes = new Uint8Array(await res.arrayBuffer());
+      } else {
+        bytes = slaFromBase64((await slaCommand('fetchBytes', { url })).base64);
+      }
+      if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('what came back is not a zip');
+    } catch (e) {
+      if (e.message === 'Stopped.') throw e;
+      throw new Error(`Could not copy "${file.name}" into the reviewer folder (${e.message}). `
+        + 'Its Download button is still on the page.');
     }
-    if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('what came back is not a zip');
-  } catch (e) {
-    if (e.message === 'Stopped.') throw e;
-    // Chrome's own download is left to finish: it is the only copy.
-    throw new Error(`Could not copy "${file.name}" into the reviewer folder (${e.message}). `
-      + 'Chrome is saving it to its Downloads folder instead.');
+    return bytes;
+  } finally {
+    // Cancelled before its name is given, so Chrome never asks where to save
+    // it, never opens its folder and leaves nothing in Downloads.
+    if (item) {
+      try { await chrome.downloads.cancel(item.id); } catch { /* already gone */ }
+      if (suggest) { try { suggest(); } catch { /* the download has ended */ } }
+      try { await chrome.downloads.removeFile(item.id); } catch { /* nothing on disk */ }
+      try { await chrome.downloads.erase({ id: item.id }); } catch { /* not listed */ }
+    } else if (suggest) {
+      try { suggest(); } catch { /* the download has ended */ }
+    }
+    chrome.downloads.onCreated.removeListener(onCreated);
+    chrome.downloads.onDeterminingFilename?.removeListener(onName);
   }
-
-  try { await chrome.downloads.cancel(item.id); } catch { /* already finished */ }
-  try { await chrome.downloads.removeFile(item.id); } catch { /* nothing on disk */ }
-  try { await chrome.downloads.erase({ id: item.id }); } catch { /* not listed */ }
-  return bytes;
 }
 
 // The first upload field holds the task as it came; any other, the
@@ -997,7 +1027,7 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
   }
 
   slaLog('Catching the review page (the checks are pressed and waited for first)…');
-  if (mine()) { showTab('tabCatch'); showSkeleton(true); }
+  if (mine()) showSkeleton(true); // on the Catch tab, behind the Auto review one
   let data;
   try {
     const got = await send({
@@ -1062,7 +1092,7 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
   await slaWrite(`${SLA_TASK_DIR}/_review/submit_block.json`, `${block}\n`);
   slaLog(`Tokens: ${usage.in} in, ${usage.cached} from cache, ${usage.out} out.`);
 
-  if (mine()) { editor.value = block; save(); showTab('tabInput'); }
+  if (mine()) { editor.value = block; save(); } // on the Input tab, for a fill by hand
   slaCheckStop();
 
   // Always pasted a field at a time, whatever Entry says on the Input tab.
@@ -1184,7 +1214,9 @@ $('slAutoFolder').addEventListener('click', async () => {
     slaShowFolder();
     const has = await slaReadText('CLAUDE.md');
     setStatus(has === null
-      ? `"${slaFolder.name}" has no CLAUDE.md — choose the reviewer folder that holds it and guideline/.`
+      ? (slaFolder.name.toLowerCase() === SLA_TASK_DIR
+        ? `That is the "${SLA_TASK_DIR}" folder itself — choose the folder above it (the one with CLAUDE.md); zips go into its "${SLA_TASK_DIR}".`
+        : `"${slaFolder.name}" has no CLAUDE.md — choose the reviewer folder that holds it and guideline/.`)
       : `Reviewer folder set. Zips go into "${slaFolder.name}/${SLA_TASK_DIR}".`, has === null ? 'err' : 'ok');
   } catch (e) {
     if (e.name !== 'AbortError') setStatus(`Could not open the folder: ${e.message}`, 'err');
