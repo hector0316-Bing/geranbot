@@ -419,6 +419,13 @@
         Submit, press Continue to review, and go on to the next task
       </label>
       <label class="auto-next">
+        Enter the answers
+        <select id="slAutoEntry" title="How each answer goes into the form, as Entry on the Input tab does it. The typing speed is the Input tab's Pace, the pause between answers its Delay.">
+          <option value="paste" selected>Paste per field</option>
+          <option value="type">Type per key</option>
+        </select>
+      </label>
+      <label class="auto-next">
         Fill the form after
         <select id="slAutoFill" title="Once the review is finished, how long to wait before pasting its answers into the form. Each wait is a random length within the range.">
           <option value="0-0">no wait</option>

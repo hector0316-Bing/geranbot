@@ -1210,9 +1210,10 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    log says how long and until when. A task that will be held for you (the
    review wants you to look, or the notes failed their check) is filled at
    once instead. Stop ends the wait.
-6. **The fill**, always **pasted per field** — each answer lands whole,
-   never key by key, whatever Entry says on the Input tab — with the Delay
-   set there between answers.
+6. **The fill**, as chosen under **Enter the answers** — **Paste per field**
+   (the default: each answer lands whole) or **Type per key**, as Entry does
+   on the Input tab. The typing speed is that tab's Pace, and its Delay is
+   waited between answers.
 7. **Submit**, then **Continue to review** after the wait chosen under
    **Next task after** — 4–5 s, **5–10 s (default)**, 10–20 s, 20–30 s,
    30 s–1 min, 1–2 min or 2–5 min. Each wait is a random length within the

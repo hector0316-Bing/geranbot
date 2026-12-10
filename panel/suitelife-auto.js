@@ -1087,14 +1087,18 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
   // is waiting on them, not on the clock.
   if (!hold) await slaWaitBeforeFill(signal);
 
-  // Always pasted a field at a time, whatever Entry says on the Input tab.
-  slaLog('Pasting the answers into Reviewer Feedback, one field at a time…');
+  // As "Enter the answers" says - pasted a field at a time or typed key by
+  // key, as a fill from the Input tab does - at that tab's Pace and Delay.
+  const entry = $('slAutoEntry').value === 'type' ? 'type' : 'paste';
+  slaLog(entry === 'type'
+    ? 'Typing the answers into Reviewer Feedback, key by key…'
+    : 'Pasting the answers into Reviewer Feedback, one field at a time…');
   const { result } = await send({
     type: 'APPLY',
     data: { answers },
     options: {
       project: 'suitelife', stage: 'review', runChecks: false,
-      speed: Number($('speed').value), entry: 'paste', gap: Number($('delay').value)
+      speed: Number($('speed').value), entry, gap: Number($('delay').value)
     }
   }, slaRun.tabId);
   const status = PROJECTS.suitelife.applyStatus(result);
@@ -1230,6 +1234,10 @@ $('slAutoFill').addEventListener('change', () => {
   chrome.storage.local.set({ slAutoFill: $('slAutoFill').value });
 });
 
+$('slAutoEntry').addEventListener('change', () => {
+  chrome.storage.local.set({ slAutoEntry: $('slAutoEntry').value });
+});
+
 (async () => {
   try {
     const saved = (await chrome.storage.local.get('slAutoNext')).slAutoNext;
@@ -1240,6 +1248,10 @@ $('slAutoFill').addEventListener('change', () => {
     const saved = (await chrome.storage.local.get('slAutoFill')).slAutoFill;
     if (saved) $('slAutoFill').value = saved;
     if (!$('slAutoFill').value) $('slAutoFill').value = '540-660';
+  } catch { /* the default stands */ }
+  try {
+    const saved = (await chrome.storage.local.get('slAutoEntry')).slAutoEntry;
+    if (saved === 'paste' || saved === 'type') $('slAutoEntry').value = saved;
   } catch { /* the default stands */ }
   try { slaFolder = (await slaStored()) || null; } catch { slaFolder = null; }
   slaShowFolder();
