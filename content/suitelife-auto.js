@@ -247,14 +247,30 @@ async function slrAcknowledgeDone() {
   return { seen: true, text, pressed, dismissed };
 }
 
-// The project page's way into the queue.
+// The project page's way into the queue: "Begin review" on a fresh visit,
+// and what the platform may offer in its place when a task is already
+// assigned or the button has been renamed.
 function slrBeginButton() {
   const all = Array.from(document.querySelectorAll('button, a[href], [role="button"]'))
     .filter((b) => isVisible(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
-  return all.find((b) => /^begin\s+review(ing)?$/i.test(buttonText(b)))
-    || all.find((b) => /\bbegin\s+review/i.test(buttonText(b)))
-    || all.find((b) => /^(start|resume)\s+review(ing)?$/i.test(buttonText(b)))
+  const says = (re) => all.find((b) => re.test(buttonText(b)));
+  return says(/^begin\s+review(ing)?$/i)
+    || says(/\bbegin\s+review/i)
+    || says(/^(start|resume|continue)\s+(review(ing)?|task)$/i)
+    || says(/^(review|get)\s+(the\s+)?next(\s+task)?$/i)
+    || says(/^(start|resume)\s+review(ing)?\b/i)
     || null;
+}
+
+// For the log when the run does not know a page: its title and the buttons
+// it offers.
+function slrButtons() {
+  return Array.from(document.querySelectorAll('button, a[href], [role="button"]'))
+    .filter((b) => isVisible(b) && !b.disabled)
+    .map((b) => (buttonText(b) || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim())
+    .filter((t) => t && t.length <= 40)
+    .filter((t, i, a) => a.indexOf(t) === i)
+    .slice(0, 15);
 }
 
 async function slrBegin({ timeout = 0 } = {}) {
@@ -282,7 +298,9 @@ function slrState() {
     doneOpen: !!slrDoneDialog(),
     beginOffered: !!slrBeginButton(),
     continueOffered: !!slrContinueButton(),
-    verdicts: suite ? slrVerdictOptions() : []
+    verdicts: suite ? slrVerdictOptions() : [],
+    title: (document.querySelector('h1')?.textContent || document.title || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+    buttons: slrButtons()
   };
 }
 

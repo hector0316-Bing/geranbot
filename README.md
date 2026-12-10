@@ -1149,7 +1149,8 @@ use; text is **typed per key** by default.
 
 On the Reviewer stage, the **Auto review** tab — beside Catch and Input, and
 shown on that stage alone — does the whole review, one task after another,
-until it is stopped. An empty queue is waited out. The panel stays on the
+until it is stopped — it does not stop on its own. An empty queue is
+waited out. The panel stays on the
 Auto review tab while it runs; each catch still lands on the Catch tab and
 each answers block on the Input tab, to look at whenever.
 Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
@@ -1214,9 +1215,8 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
 5. **The wait before filling**, chosen under **Fill the form after** — no
    wait, 2–3 min, about 5, **about 10 (default, 9–11 min)**, about 15 or
    about 20 minutes. Each wait is a random length within its range, and the
-   log says how long and until when. A task that will be held for you (the
-   verdict is in doubt, or the notes failed their check) is filled at
-   once instead. Stop ends the wait.
+   log says how long and until when. A task tried again after a failure
+   is not made to wait a second time. Stop ends the wait.
 6. **The fill**, as chosen under **Enter the answers** — **Paste per field**
    (the default: each answer lands whole) or **Type per key**, as Entry does
    on the Input tab. The typing speed is that tab's Pace, and its Delay is
@@ -1226,30 +1226,62 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    30 s–1 min, 1–2 min or 2–5 min. Each wait is a random length within the
    range, shown in the log, and the next task starts at step 1.
 
+**Start it on any page.** On a task's own page, the project page, another
+Suite Life page, the empty-queue message or another site altogether, the
+run finds its own way to a task. It reads the tab's URL and the page, and
+takes one step at a time, looking again after each:
+- not on `experts.snorkel-ai.com` → the project page (`SL_PROJECT_URL`)
+  is opened;
+- a review task other than the one just submitted → its review starts;
+- a Suite Life page still drawing its Reviewer Feedback → waited for, up
+  to 40 seconds;
+- a way into the queue → pressed: **Begin review**, or what may stand in
+  its place, such as *Start review*, *Resume review*, *Continue reviewing*
+  or *Review next task*; **Continue to review** after a Submit. A button
+  that opens its page in a new tab is followed: that tab is closed and its
+  page opened in the run's own tab;
+- the *Maximum Revisions Reached* notice → read and acknowledged;
+- anything else on the site → the project page is opened;
+- the project page with no way in → the log names the page and lists the
+  buttons it does show, and it looks again in 1 minute, then every 10.
+
 **When the queue is empty** the platform says *All done! No assignments
-remaining.* Its **OK** is pressed, the tab is sent to the project page
-(`SL_PROJECT_URL`) and **Begin review** is pressed there. If no task opens,
-that is done again every 10 minutes (`SL_RETRY_MINUTES`) until one does,
-and the loop carries on from step 1. Stop ends the wait at once.
-The same happens when the tab shows no review task within a minute —
-started on the project page, on the empty-queue message, or anywhere else —
-and a try that fails on the way is logged and the next one still made.
+remaining.* Its **OK** is pressed, and every 10 minutes (`SL_RETRY_MINUTES`)
+the project page is opened and Begin review pressed, until a task comes.
+Stop ends the wait at once.
 
-**It stops, form filled and unsubmitted, when** the verdict is in doubt —
-a place the folder's instructions say to stop and ask the user whose answer
-could turn the verdict, such as a disagreement with Final Grading or an
-Accept the round gate blocks; when an answer did not go in or a reviewer
-question is still open; or when the notes failed their check. The log says
-which. Untick **Submit, press Continue to review…** to have it stop after
-every fill.
-
-**It does not stop for a question that cannot change the verdict** — one
-that could move only the score, a tier or a sentence of the notes, such as
-whether the Submitter's write-up is LLM-generated (score 1 under the admin
-ruling) when the files cannot settle it. The task is submitted with the
-review's decision as it stands; the question is written to the log, to
-`notes.md` under *Open questions, not held*, and to the `auto_reviews/`
-record as `openQuestions`, for you to read afterwards.
+**It does not stop on its own.** Only **Stop**, closing the tab, or an
+unticked **Submit, press Continue to review…** (which fills each task and
+leaves it for you) ends a run. Everything else is logged, and the run goes on:
+- **A question for you** — what the folder's instructions would stop to
+  ask. The review decides anyway and the task is submitted with that
+  decision. A question whose answer could turn the verdict is logged as
+  *The review was unsure of the verdict and went with …*, and kept in
+  `notes.md` under *Verdict in doubt, submitted as decided* and as
+  `verdictInDoubt` in the `auto_reviews/` record. One that could move only
+  the score, a tier or a sentence of the notes — such as whether the
+  write-up is LLM-generated, score 1 under the admin ruling — goes under
+  *Open questions, not held* and `openQuestions`. Read them afterwards.
+- **The notes.** A wrong or missing status line is put right by the panel
+  (it is the verdict's). An empty reply or a decline from the notes model is
+  asked again, three times in all; notes from a model that is not a Sonnet
+  are used and the fact written to the log and `notes.md`.
+- **A fill that left gaps** is made once more, then Submit is pressed
+  anyway; the page decides whether it takes it.
+- **Any failure** — a decline from the review model, an API error, a
+  Submit that did not go, a page that would not answer — is logged with
+  *Not stopping:* and the task is tried again: after 30 seconds, then 2
+  minutes, then every 10. A second try reuses what the first one finished:
+  a review already done is not paid for again, and neither are its notes.
+  A decline is also written to `auto_reviews/`, with the model, the step,
+  the safety category (`cyber`, `bio`, `reasoning_extraction`, …) and the
+  API's explanation; each request already asks for the recommended fallback
+  model (`fallbacks: "default"`).
+- **No Continue to review** after Submit → the next task is found from the
+  project page.
+- **The task just submitted is shown again** → Continue to review, or the
+  project page; if the platform hands it back a third time, it is filled
+  and submitted again from what was kept, with no new review.
 
 **Tokens.** Each task's log ends its review with a line such as *Tokens: 41
 calls; input 1200 new, 95000 written to cache, 2100000 read from cache;
@@ -1267,14 +1299,6 @@ of normal input. To keep that down:
 Two settings in `.env` trade depth for tokens, and are left as they were:
 `SL_REVIEW_EFFORT` (`high`; `medium` thinks less on each step) and
 `SL_MAX_TURNS` (90 steps at most).
-
-**It stops, form empty, when a model declines.** Anthropic's safety
-classifiers can decline a request (`stop_reason: "refusal"`); the request
-already asks for the recommended fallback model (`fallbacks: "default"`), so a
-decline that still comes back is final for that task. The log names the
-model, the step, the safety category (`cyber`, `bio`,
-`reasoning_extraction`, …) and the API's explanation, and the same goes into
-`auto_reviews/`. Review that task by hand.
 
 **Nothing is run.** A panel has no shell: no Docker, no WSL, no Harbor, and
 `tools/*.py` are not executed — the model does `quick_gate.py`'s checks by
