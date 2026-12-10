@@ -983,6 +983,18 @@ function slaFileStamp() {
   return stamp().replace(/[: ]/g, '-');
 }
 
+// "Fill the form after": seconds as "lo-hi"; a random length between them.
+async function slaWaitBeforeFill(signal) {
+  const [lo, hi] = ($('slAutoFill').value || '540-660').split('-').map(Number);
+  const ms = Math.round((lo + Math.random() * (Math.max(hi, lo) - lo)) * 1000);
+  if (!ms) return;
+  const until = new Date(Date.now() + ms).toTimeString().slice(0, 5);
+  const m = Math.floor(ms / 60000);
+  const s = Math.round((ms % 60000) / 1000);
+  slaLog(`Review finished. Waiting ${m ? `${m} min ` : ''}${s} s before filling the form, until ${until}.`);
+  await slaSleep(ms, signal);
+}
+
 // Returns why the form was left unsubmitted, or null when it went.
 async function slaOneTask(cfg, docs, previousUid, submit) {
   const mine = () => sessionTabId === slaRun.tabId;
@@ -1069,6 +1081,11 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
 
   if (mine()) { editor.value = block; save(); } // on the Input tab, for a fill by hand
   slaCheckStop();
+
+  // The wait chosen under "Fill the form after", a different length each
+  // time within its range. A task held for the user is filled at once: it
+  // is waiting on them, not on the clock.
+  if (!hold) await slaWaitBeforeFill(signal);
 
   // Always pasted a field at a time, whatever Entry says on the Input tab.
   slaLog('Pasting the answers into Reviewer Feedback, one field at a time…');
@@ -1209,11 +1226,20 @@ $('slAutoNext').addEventListener('change', () => {
   chrome.storage.local.set({ slAutoNext: $('slAutoNext').value });
 });
 
+$('slAutoFill').addEventListener('change', () => {
+  chrome.storage.local.set({ slAutoFill: $('slAutoFill').value });
+});
+
 (async () => {
   try {
     const saved = (await chrome.storage.local.get('slAutoNext')).slAutoNext;
     if (saved) $('slAutoNext').value = saved;
     if (!$('slAutoNext').value) $('slAutoNext').value = '5-10';
+  } catch { /* the default stands */ }
+  try {
+    const saved = (await chrome.storage.local.get('slAutoFill')).slAutoFill;
+    if (saved) $('slAutoFill').value = saved;
+    if (!$('slAutoFill').value) $('slAutoFill').value = '540-660';
   } catch { /* the default stands */ }
   try { slaFolder = (await slaStored()) || null; } catch { slaFolder = null; }
   slaShowFolder();

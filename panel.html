@@ -419,6 +419,17 @@
         Submit, press Continue to review, and go on to the next task
       </label>
       <label class="auto-next">
+        Fill the form after
+        <select id="slAutoFill" title="Once the review is finished, how long to wait before pasting its answers into the form. Each wait is a random length within the range.">
+          <option value="0-0">no wait</option>
+          <option value="120-180">2 – 3 min</option>
+          <option value="270-330">about 5 min</option>
+          <option value="540-660" selected>about 10 min</option>
+          <option value="840-960">about 15 min</option>
+          <option value="1140-1260">about 20 min</option>
+        </select>
+      </label>
+      <label class="auto-next">
         Next task after
         <select id="slAutoNext" title="How long to wait after Submit before pressing Continue to review. Each wait is a random length within the range.">
           <option value="4-5">4 – 5 s</option>
