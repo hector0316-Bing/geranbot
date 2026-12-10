@@ -689,6 +689,20 @@ async function slaClaude(cfg, body) {
   }
 }
 
+// A safety classifier's decline: an HTTP 200 whose stop_reason is "refusal".
+// The request already went with fallbacks: "default", so this is the final
+// word - either the category has no fallback model or that model declined
+// too. stop_details says which category, and sometimes why.
+function slaRefusal(msg, who, step) {
+  const d = msg.stop_details || {};
+  const category = d.category || 'none given';
+  const e = new Error(`${who} declined${step ? ` at step ${step}` : ''} — safety category "${category}"`
+    + `${d.explanation ? `: ${String(d.explanation).trim().replace(/[.\s]+$/, '')}` : ''}.`);
+  e.refusal = { who, step: step || null, model: msg.model || null, category: d.category || null,
+    explanation: d.explanation || null, attempts: (msg.usage?.iterations || []).length || null };
+  return e;
+}
+
 const slaText = (msg) => (msg.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
 
 function slaCount(total, usage) {
@@ -814,7 +828,7 @@ async function slaAnalyse(cfg, docs, data, zips, cmp, usage) {
     });
     slaCount(usage, msg.usage);
 
-    if (msg.stop_reason === 'refusal') throw new Error('The model declined to review this task.');
+    if (msg.stop_reason === 'refusal') throw slaRefusal(msg, `The review model (${cfg.SL_REVIEW_MODEL})`, turn);
     if (msg.stop_reason === 'max_tokens') throw new Error('The model ran out of room in one reply before finishing the review.');
     messages.push({ role: 'assistant', content: msg.content });
 
@@ -924,7 +938,7 @@ async function slaWriteNotes(cfg, docs, review, usage) {
   for (let pass = 0; pass < 2; pass++) {
     const msg = await slaClaude(cfg, { model: cfg.SL_WRITER_MODEL, max_tokens: 8000, system, messages });
     slaCount(usage, msg.usage);
-    if (msg.stop_reason === 'refusal') throw new Error('The writer model declined to write the notes.');
+    if (msg.stop_reason === 'refusal') throw slaRefusal(msg, `The writer model (${cfg.SL_WRITER_MODEL})`, null);
     notes = slaText(msg).replace(/^```\w*\n?|\n?```$/g, '').replace(/\r\n/g, '\n').trim();
     gate = slaGate(notes, review.verdict);
     if (!gate.hard.length && !gate.soft.length) break;
@@ -1010,14 +1024,29 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
     + (cmp ? ` ${cmp.changed.length} changed, ${cmp.added.length} added, ${cmp.removed.length} removed.` : ' No fixed zip on this task.'));
 
   const usage = { in: 0, cached: 0, out: 0 };
+  const recordPath = `auto_reviews/${slaFileStamp()}_${String(label).replace(/[^\w.-]+/g, '_').slice(0, 60)}.json`;
+  // A safety decline is not a fault of the run: the task is left for the
+  // user, with what the API said kept beside the others.
+  const declined = async (e) => {
+    if (!e.refusal) throw e;
+    await slaWrite(recordPath, `${JSON.stringify({
+      uid, file: data.fileName || null, caughtAt: data.caughtAt,
+      zips: saved.map((s) => ({ role: s.role, name: s.name })),
+      refused: e.refusal, submitted: false, usage
+    }, null, 2)}\n`);
+    return { uid, hold: `${e.message} The task is left unreviewed for you; the details are in ${recordPath}.` };
+  };
+
   slaLog(`Reviewing with ${cfg.SL_REVIEW_MODEL}…`);
-  const review = await slaAnalyse(cfg, docs, data, zips, cmp, usage);
+  let review;
+  try { review = await slaAnalyse(cfg, docs, data, zips, cmp, usage); } catch (e) { return declined(e); }
   const tiers = review.tier_counts || {};
   slaLog(`Decision: ${review.verdict}, quality ${review.quality}`
     + ` (critical ${tiers.critical || 0}, high ${tiers.high || 0}, medium ${tiers.medium || 0}, low ${tiers.low || 0}).`);
 
   slaLog(`Writing the notes with ${cfg.SL_WRITER_MODEL}…`);
-  const written = await slaWriteNotes(cfg, docs, review, usage);
+  let written;
+  try { written = await slaWriteNotes(cfg, docs, review, usage); } catch (e) { return declined(e); }
   const answers = slaAnswers(cfg, review, written.notes);
   const block = JSON.stringify({ answers }, null, 2);
 
@@ -1060,7 +1089,6 @@ async function slaOneTask(cfg, docs, previousUid, submit) {
     findings: review.findings, answers, held: hold, submitted: false, usage,
     models: { analysis: cfg.SL_REVIEW_MODEL, writer: written.model }
   };
-  const recordPath = `auto_reviews/${slaFileStamp()}_${String(label).replace(/[^\w.-]+/g, '_').slice(0, 60)}.json`;
 
   if (!hold && submit) {
     slaLog('Pressing Submit…');

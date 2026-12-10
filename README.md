@@ -1216,6 +1216,14 @@ blocks; when an answer did not go in or a reviewer question is still open;
 or when the notes have no valid status line. The log says which. Untick
 **Submit, press Continue to review…** to have it stop after every fill.
 
+**It stops, form empty, when a model declines.** Anthropic's safety
+classifiers can decline a request (`stop_reason: "refusal"`); the request
+already asks for the recommended fallback model (`fallbacks: "default"`), so a
+decline that still comes back is final for that task. The log names the
+model, the step, the safety category (`cyber`, `bio`,
+`reasoning_extraction`, …) and the API's explanation, and the same goes into
+`auto_reviews/`. Review that task by hand.
+
 **Nothing is run.** A panel has no shell: no Docker, no WSL, no Harbor, and
 `tools/*.py` are not executed — the model does `quick_gate.py`'s checks by
 reading, and the humanizer pass is not ported. What only a run could settle
