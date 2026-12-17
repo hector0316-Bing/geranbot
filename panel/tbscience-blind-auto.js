@@ -50,6 +50,8 @@ const TBBA_ISSUE_SEVERITIES = ['High', 'Medium', 'Low'];
 // the task, Blind review, Review our findings), so a step's answers go in
 // 60 to 70 minutes after they are written, unless another wait is chosen.
 const TBBA_FILL_WAIT = '3600-4200';
+// What step 4's "About how long did this task take you" box gets.
+const TBBA_MINUTES = 240;
 
 let tbbaRun = null;     // { tabId, abort, log, kept, visited, tried, indexUrl } while it runs
 let tbbaFolder = null;  // the workspace's handle
@@ -1213,7 +1215,11 @@ async function tbbaOneTask(cfg, docs, at) {
   if (s?.stage !== 'done') {
     if (s?.unrated?.length) throw new Error(`Done check: not rated with a rationale: ${s.unrated.join(', ')}.`);
     if (s?.unanswered?.length) throw new Error(`Done check: not answered: ${s.unanswered.join(', ')}.`);
-    tbbaLog('Done check passed: every axis rated with a rationale, every card answered. Pressing Mark task done…');
+    tbbaLog('Done check passed: every axis rated with a rationale, every card answered.');
+    tbbaLog(`Setting the time spent to ${TBBA_MINUTES} minutes…`);
+    const t = await tbbaFill({ minutes: TBBA_MINUTES }, {}, false);
+    if (tbbaGaps(t)) tbbaLog(`The time spent did not go in (${[...t.skippedFields, ...t.refused].join(', ') || 'the page did not take it'}); marking done without it.`);
+    tbbaLog('Pressing Mark task done…');
     await tbbArmConfirm(tbbaRun.tabId);
     const m = await tbbaCommand('markDone');
     if (!m.done) throw new Error(`Mark task done did not go through: ${m.why || 'the page did not take it'}`);

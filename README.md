@@ -1850,7 +1850,8 @@ reviews. The `TB_` settings in [.env.example](.env.example) apply here too.
    card, any change to Our wording, gated the same way; `findings.md` is
    written and the page filled.
 6. **Done check**: every axis rated with a rationale and every card
-   answered, then **Mark task done**. A record goes into `auto_reviews/`.
+   answered. Step 4's time spent is set to 240 minutes, then **Mark task
+   done** is pressed. A record goes into `auto_reviews/`.
 
 A run picks up wherever the page stands: a task with step 2 already
 submitted goes straight to step 3, reading the blind review off the page and
