@@ -34,6 +34,7 @@ const PAGE_SCRIPTS = [
   'content/telemanus.js',
   'content/telemanus-review.js',
   'content/telemanus-openended.js',
+  'content/tbscience.js',
   'content/main.js'
 ];
 
@@ -64,8 +65,8 @@ const TABS = [['tabCatch', 'viewCatch'], ['tabInput', 'viewInput'], ['tabAuto', 
 function showTab(which) {
   // A project with nothing to type in has no Input tab to be on.
   if (PROJECTS[project]?.readOnly) which = 'tabCatch';
-  // The auto review belongs to Suite Life's Reviewer stage alone.
-  if (which === 'tabAuto' && !(project === 'suitelife' && slStage() === 'review')) which = 'tabCatch';
+  // The auto review belongs to Suite Life's Reviewer stage and to TB Science.
+  if (which === 'tabAuto' && !(project === 'suitelife' && slStage() === 'review') && project !== 'tbscience') which = 'tabCatch';
   for (const [tabId, viewId] of TABS) {
     const on = tabId === which;
     $(tabId).setAttribute('aria-selected', String(on));

@@ -101,12 +101,13 @@ function slaDb() {
   });
 }
 
-async function slaStored(value) {
+// One handle per key: Suite Life's reviewer folder, TB Science's workspace.
+async function slaStored(value, key = 'slReviewer') {
   const db = await slaDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('handles', value === undefined ? 'readonly' : 'readwrite');
     const store = tx.objectStore('handles');
-    const req = value === undefined ? store.get('slReviewer') : store.put(value, 'slReviewer');
+    const req = value === undefined ? store.get(key) : store.put(value, key);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -775,11 +776,12 @@ function slaRunTool(name, input, zips, cmp) {
 
 /* ---------- the Messages API ---------- */
 
-async function slaClaude(cfg, body) {
+// `signal` is the run's Stop: Suite Life's by default, or TB Science's.
+async function slaClaude(cfg, body, signal = slaRun?.abort.signal) {
   const fallbacks = /claude-(opus-5|fable-5|sonnet-5-5)/.test(body.model);
   let withFallbacks = fallbacks;
   for (let attempt = 0; ; attempt++) {
-    slaCheckStop();
+    if (signal?.aborted) throw new Error('Stopped.');
     const headers = {
       'content-type': 'application/json',
       'x-api-key': cfg.ANTHROPIC_API_KEY,
@@ -797,12 +799,12 @@ async function slaClaude(cfg, body) {
     let res;
     try {
       res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST', headers, body: JSON.stringify(sent), signal: slaRun.abort.signal
+        method: 'POST', headers, body: JSON.stringify(sent), signal
       });
     } catch (e) {
-      if (slaRun.abort.signal.aborted) throw new Error('Stopped.');
+      if (signal?.aborted) throw new Error('Stopped.');
       if (attempt >= 3) throw new Error(`Could not reach the Claude API: ${e.message}`);
-      await slaSleep(4000 * (attempt + 1), slaRun.abort.signal);
+      await slaSleep(4000 * (attempt + 1), signal);
       continue;
     }
     if (res.ok) return res.json();
@@ -813,10 +815,10 @@ async function slaClaude(cfg, body) {
     const retryable = res.status === 429 || res.status === 408 || res.status === 409 || res.status >= 500;
     if (retryable && attempt < 4) {
       const after = Number(res.headers.get('retry-after')) || 0;
-      await slaSleep(Math.max(after * 1000, 5000 * (attempt + 1)), slaRun.abort.signal);
+      await slaSleep(Math.max(after * 1000, 5000 * (attempt + 1)), signal);
       continue;
     }
-    if (res.status === 401) throw new Error('The Claude API refused the key in .env (401).');
+    if (res.status === 401) throw new Error('The Claude API refused the key (401).');
     throw new Error(`Claude API error ${res.status}${detail ? `: ${detail}` : ''}`);
   }
 }

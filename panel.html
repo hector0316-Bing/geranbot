@@ -51,8 +51,8 @@
               aria-selected="true" aria-controls="viewCatch">Catch</button>
       <button id="tabInput" class="tab not-terminus" type="button" role="tab"
               aria-selected="false" aria-controls="viewInput">Input</button>
-      <!-- Suite Life, Reviewer only: the whole review, task after task. -->
-      <button id="tabAuto" class="tab only-suitelife only-sl-review" type="button" role="tab"
+      <!-- Suite Life's Reviewer stage and TB Science: the whole review, done for you. -->
+      <button id="tabAuto" class="tab only-auto" type="button" role="tab"
               aria-selected="false" aria-controls="viewAuto">Auto review</button>
     </div>
   </div>
@@ -115,6 +115,14 @@
           accepted variants, timestamps and grading note, running Check the
           Model, the checks and the Grading Note prompt in their places.</span>
       </button>
+      <button class="pick-card" type="button" data-project="tbscience">
+        <span class="pick-name">TB Science</span>
+        <span class="pick-note">Terminal Bench science task reviews — Final
+          review. Catches the task name, its status, the task files and the
+          instruction, and every finding with its evidence, and writes the
+          review back: title, text, verdict, severity and rationale, Missing
+          issues and the Recommended fix, pressing 👍 Checked, done.</span>
+      </button>
     </div>
 
     <p id="pickHint" class="hint"></p>
@@ -122,9 +130,14 @@
 
   <section id="viewCatch" class="view" role="tabpanel" aria-labelledby="tabCatch">
     <div class="catch-head">
-    <label class="check not-rudder not-terminus not-copperhead not-suitelife not-telemanus not-toe">
+    <label class="check not-rudder not-terminus not-copperhead not-suitelife not-telemanus not-toe not-tbs">
       <input type="checkbox" id="runChecks" checked>
       Run the feedback checks first
+    </label>
+
+    <label class="check only-tbs">
+      <input type="checkbox" id="tbsFiles" checked>
+      Include each task file's contents
     </label>
 
     <label class="check only-suitelife only-sl-review">
@@ -367,6 +380,25 @@
       left out is left alone; Submit is never pressed.
     </p>
 
+    <label class="check only-tbs">
+      <input type="checkbox" id="tbsDone" checked>
+      Press 👍 Checked, done on each part once it is written and has its rationale
+    </label>
+
+    <p class="hint only-tbs">
+      <code>"findings"</code> are written in the page's order, each found by
+      its <code>"id"</code> (or <code>"n"</code>): <code>"title"</code>,
+      <code>"text"</code> (a string, or a list of paragraphs),
+      <code>"verdict"</code> (Real issue, Not a real issue, Can't judge,
+      Duplicate), <code>"severity"</code> (High, Medium, Low) and
+      <code>"rationale"</code>. Then <code>"missing"</code>
+      (<code>"issues"</code>, <code>"nothing_missing"</code>,
+      <code>"comment"</code>) and <code>"fix"</code>
+      (<code>"bullets"</code>, <code>"verdict"</code>,
+      <code>"rationale"</code>). Anything left out is left alone; evidence
+      highlights are left to you.
+    </p>
+
     <label class="check only-suitelife only-sl-submission">
       <input type="checkbox" id="slRunChecks" checked>
       Run Static Checks once Files Changed (or, without it, Comments for Reviewer) is typed, then Instruction Review once it all passes
@@ -451,6 +483,60 @@
       <button id="slAutoStart" class="primary auto-start" type="button">Start auto review</button>
       <pre id="slAutoLog" class="auto-log" hidden></pre>
     </div>
+
+    <!-- TB Science: the review CLAUDE.md describes, done for you. -->
+    <div id="tbAuto" class="auto only-tbs">
+      <div class="auto-head">
+        <span class="auto-title">Auto review</span>
+        <button id="tbAutoFolder" class="link" type="button"
+                title="The TB-Science workspace: the folder holding CLAUDE.md, guideline.md and tools/. Task files go into its task/ folder.">Workspace folder…</button>
+        <span id="tbAutoFolderName" class="auto-folder">no folder chosen</span>
+      </div>
+      <label class="auto-key">
+        <span>Claude API key</span>
+        <input type="password" id="tbAutoKey" autocomplete="off" spellcheck="false"
+               placeholder="sk-ant-…  (empty: the key in .env is used)">
+      </label>
+      <p id="tbAutoKeyHint" class="hint"></p>
+      <label class="check">
+        <input type="checkbox" id="tbAutoLoop">
+        Go on to the next task when this one is done (unticked: one task, then stop)
+      </label>
+      <label class="check">
+        <input type="checkbox" id="tbAutoDone" checked>
+        Press 👍 Checked, done on each part (not where the review was unsure)
+      </label>
+      <label class="auto-next">
+        Enter the answers
+        <select id="tbAutoEntry" title="How each answer goes into the page, as Entry on the Input tab does it. The typing speed is the Input tab's Pace, the pause between answers its Gap.">
+          <option value="paste" selected>Paste per field</option>
+          <option value="type">Type per key</option>
+        </select>
+      </label>
+      <label class="auto-next">
+        Fill the page after
+        <select id="tbAutoFill" title="Once the review is written, how long to wait before the answers go into the page. Each wait is a random length within the range.">
+          <option value="0-0">no wait</option>
+          <option value="120-180">2 – 3 min</option>
+          <option value="270-330">about 5 min</option>
+          <option value="540-660" selected>about 10 min</option>
+          <option value="1140-1260">about 20 min</option>
+          <option value="1680-1920">about 30 min</option>
+          <option value="3300-3900">about 1 hour</option>
+        </select>
+      </label>
+      <label class="auto-next">
+        Next task after
+        <select id="tbAutoNext" title="With &quot;Go on to the next task&quot; ticked: how long to wait after a task before opening the next. Each wait is a random length within the range.">
+          <option value="5-10">5 – 10 s</option>
+          <option value="20-60" selected>20 s – 1 min</option>
+          <option value="60-180">1 – 3 min</option>
+          <option value="180-600">3 – 10 min</option>
+        </select>
+      </label>
+      <button id="tbAutoStart" class="primary auto-start" type="button">Start auto review</button>
+      <pre id="tbAutoLog" class="auto-log" hidden></pre>
+    </div>
   </section>
 
   <div class="bottom">
@@ -479,8 +565,11 @@
 <script src="panel/telemanus.js"></script>
 <script src="panel/telemanus-review.js"></script>
 <script src="panel/telemanus-openended.js"></script>
+<script src="panel/tbscience.js"></script>
 <script src="panel/main.js"></script>
 <!-- After main.js: it runs the panel's own catch and fill. -->
 <script src="panel/unzip.js"></script>
 <script src="panel/suitelife-auto.js"></script>
+<!-- After suitelife-auto.js: it shares its API, .env and folder helpers. -->
+<script src="panel/tbscience-auto.js"></script>
 </html>

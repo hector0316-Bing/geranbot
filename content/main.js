@@ -19,7 +19,10 @@
 // a video player in them; nothing the others look for exists there. Both
 // have the video, so Open-ended - known by its own blocks (Correct Answer,
 // Accepted Variants, Grading Note) - is asked first.
-const DETECT_ORDER = ['geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
+// TB Science is not a Snorkel form at all but a plain review page, known by
+// its findings and task files. It goes first: its files are full of the words
+// "terminal bench", which Terminus's last-resort check looks for.
+const DETECT_ORDER = ['tbscience', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
   'telemanus_openended', 'telemanus'];
 
 function detectProject() {
