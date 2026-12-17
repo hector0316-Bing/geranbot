@@ -21,8 +21,10 @@
 // Accepted Variants, Grading Note) - is asked first.
 // TB Science is not a Snorkel form at all but a plain review page, known by
 // its findings and task files. It goes first: its files are full of the words
-// "terminal bench", which Terminus's last-resort check looks for.
-const DETECT_ORDER = ['tbscience', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
+// "terminal bench", which Terminus's last-resort check looks for. TB Science
+// Blind, the expert annotation page known by its blind review axes, goes
+// before it for the same reason.
+const DETECT_ORDER = ['tbblind', 'tbscience', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
   'telemanus_openended', 'telemanus'];
 
 function detectProject() {

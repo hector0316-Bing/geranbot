@@ -188,7 +188,10 @@ const TBA_WARNS = [
 ];
 const TBA_MAX_SENTENCE_WORDS = 35;
 
-function tbaGate(text) {
+// `limits`: the longest sentence, and whether a longer one is an error or a
+// warning. TB-Science's gate warns past 35 words; the Blind review's
+// workspace fails past 20 (see tbbaGateLimits).
+function tbaGate(text, limits = { max: TBA_MAX_SENTENCE_WORDS, hard: false }) {
   const errors = [];
   const warns = [];
   const prose = [];
@@ -215,7 +218,9 @@ function tbaGate(text) {
   for (const para of prose.join('\n').split('\n\n')) {
     for (const sent of para.split(/\s+/).filter(Boolean).join(' ').split(/(?<=[.?!])\s+/)) {
       const n = sent.split(/\s+/).filter(Boolean).length;
-      if (n > TBA_MAX_SENTENCE_WORDS) warns.push(`long sentence (${n} words): "${sent.slice(0, 80)}…"`);
+      if (n > limits.max) {
+        (limits.hard ? errors : warns).push(`long sentence (${n} words${limits.hard ? `, max ${limits.max}` : ''}): "${sent.slice(0, 80)}…"`);
+      }
     }
   }
   return { errors, warns };

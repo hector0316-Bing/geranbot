@@ -14,6 +14,7 @@
      answers(data)                               the Answers box, if it has one
      toInputText(data)                           what Send to input writes
      catchOptions() / applyOptions()             extra options for the page
+     beforeApply(tabId)                          readies the page before a fill
      catchStatus(data, meta)  -> { msg, kind }   the line after a catch
      applyStatus(result)      -> { msg, clean }  the line after a fill
      badge(res)                                  the badge beside the title

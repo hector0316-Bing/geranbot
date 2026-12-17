@@ -1750,6 +1750,107 @@ a review that was already written. After three failures, one-task mode stops,
 and loop mode passes the task over. Nothing is run: no grader and no Python.
 What only a run could settle goes in the please-check list.
 
+## TB Science Blind tasks
+
+The expert annotation of one TB-Science task: a page headed **Expert
+annotation**, the task's name (`honey-dipper-rupture`), its path and domain
+and a status chip, then four steps. It is a project of its own, beside TB
+Science. Its code is in [content/tbscience-blind.js](content/tbscience-blind.js),
+[panel/tbscience-blind.js](panel/tbscience-blind.js) and
+[panel/tbscience-blind-auto.js](panel/tbscience-blind-auto.js).
+
+| step | what it holds |
+|---|---|
+| 1. Understand the task | the source, **Download task folder** (the zip), `instruction.md`, then the task files by part: environment/, config and README, tests/, solution/, authoring/ |
+| 2. Blind review | eight axes, each a radio choice and a required rationale; **Can't judge** opens "which domain's experts should see it". Then **Issues found** (+ Add issue) and **Submit blind review**, which locks step 2 |
+| 3. Review our findings | opens only after step 2 is submitted: the quick check, then a card per red team finding (Real, Severity, Evidence, Impact, Fix valid, Rationale, Our wording, Needs another expert) |
+| 4. Done | the time it took, feedback, and **Mark task done** |
+
+**Never seen, and so guessed** (the only sample is a task not started): the
+whole of step 3, the fields of an added issue, how a submitted step 2 and a
+done task look, the Mark task done button, any "are you sure?" the page asks,
+and the "Your tasks" list. Step 3's questions are told apart by the answers
+they offer, which the guideline's Table 2 fixes, and a card is the largest
+block holding one severity question. If step 3 opens and no card is
+recognised, the catch puts the step's text in the Content block so the reader
+can be fixed, and the auto review stops.
+
+### What a catch takes
+
+**Catch task** reads the task, path, domain and status, the zip's link, the
+instruction in full, and every task file's path, size and link (binary ones
+marked). **Include each task file's contents** fetches each text file up to
+256 KB through its own link, a few at a time. Then each axis with its
+question, what to look for, every answer with its meaning, the rating and
+rationale so far and its routing; the issues; whether step 2 is submitted;
+step 3's quick check and cards once open; and step 4.
+
+### Writing answers back
+
+```json
+"answers": {
+  "axes": {
+    "instructions": { "rating": "Grader enforces unstated rules", "rationale": "…" },
+    "reliability": { "rating": "Can't judge", "rationale": "…",
+                     "route": { "domain": "Chemistry", "note": "…" } }
+  },
+  "issues": [ { "description": "…", "type": "…", "severity": "Medium", "evidence": "…" } ],
+  "quick_check": { "answer": "No" },
+  "findings": [
+    { "n": 1, "real": "Partly", "severity": "Medium",
+      "evidence": "My own read of the task files and grader code",
+      "impact": "Pass/fail flips", "fix_valid": "Partly", "rationale": "…",
+      "wording": { "title": "…" }, "expert": false }
+  ],
+  "minutes": 240
+}
+```
+
+An axis is keyed by the page's name (`correct_work`) or its label (`Correct
+work passes`); a rating takes the answer's wording loosely. More issues than
+the page has presses **+ Add issue**; a type the page's list does not have
+picks the nearest, with a warning. A finding is found by its `id`, else its
+`n`. `"wording"` maps a field (`title`, `what_happens`, …, as the catch names
+them) to its new text. Once step 2 is submitted its answers are left as they
+are. On the Input tab, **Press Submit blind review** and **Press Mark task
+done** are off by default; with either ticked, the page's own `confirm()` is
+answered OK once for a question about submitting or being done.
+
+### Auto review
+
+The **Auto review** tab does the four steps of the Blind review workspace's
+`CLAUDE.md` for the task open in the tab, or, with **Go on to the next task**
+ticked, task after task from "Your tasks". Set up once: **Workspace
+folder…** (the folder with `CLAUDE.md`, `guideline.md` and
+`tools/voice_gate.py`) and the Claude API key, shared with the other auto
+reviews. The `TB_` settings in [.env.example](.env.example) apply here too.
+
+1. **Catch**, then the task zip saved as `task/<name>.zip` and unpacked into
+   `task/<name>/files/`.
+2. **Steps 1 and 2** (Opus): the files are read through tools, and the facts
+   for `notes.md` (prompt facts, check table, other valid solutions, leak
+   paths, agent reach, the two quick tests) come back with the eight ratings
+   and every issue. The findings are hidden by the page until step 2 is
+   submitted, so the rating is blind.
+3. **The writing** (Sonnet) of every rationale and issue, one or two
+   sentences each. The voice gate takes its sentence limit from the
+   workspace's `voice_gate.py` (20 words, an error there) and must PASS.
+   `blind_review.md` and `notes.md` are written.
+4. After **Fill each step after** (by default a random 60 to 70 minutes,
+   since the page gives each step 60 to 90 minutes of work), step 2 is
+   filled, checked complete, and **Submit blind review** pressed. The same
+   wait comes again before step 3 is filled.
+5. **Step 3** (Opus, then Sonnet): the quick check and Table 2 for every
+   card, any change to Our wording, gated the same way; `findings.md` is
+   written and the page filled.
+6. **Done check**: every axis rated with a rationale and every card
+   answered, then **Mark task done**. A record goes into `auto_reviews/`.
+
+A run picks up wherever the page stands: a task with step 2 already
+submitted goes straight to step 3, reading the blind review off the page and
+`notes.md`. Failures are retried as in TB Science. Nothing is run: no grader,
+Docker or Python.
+
 ## Notes on the page it drives
 
 - **Collapsed sections are expanded first.** Radix unmounts closed accordion
@@ -1770,7 +1871,7 @@ What only a run could settle goes in the please-check list.
 ## Files
 
 - [manifest.json](manifest.json) — MV3 manifest, `activeTab` + `scripting` + `storage` + `sidePanel`, and for the
-  Suite Life auto review `downloads` and access to `api.anthropic.com` and the S3 hosts the zips come from; optional access to any site, asked for when the TB Science auto review starts in loop mode, so it can keep working on the pages it opens
+  Suite Life auto review `downloads` and access to `api.anthropic.com` and the S3 hosts the zips come from; optional access to any site, asked for when the TB Science auto review starts in loop mode or the TB Science Blind auto review starts, so it can keep working on the pages it opens
 - [background.js](background.js) — opens the side panel when the toolbar icon is
   clicked, one per tab; keeps time for a page whose tab is in the background, and
   holds the keepalive port a running page connects to
@@ -1800,6 +1901,7 @@ classic scripts sharing one global scope:
 | [telemanus.js](content/telemanus.js) | Telemanus: the form-block layout, the video link, the assets, the question groups (taxonomy, choices, the model check, the AI proposal answered "No", the Difficulty check), and its fill |
 | [telemanus-openended.js](content/telemanus-openended.js) | Telemanus Open-ended: the entries (taxonomy segments, question, correct answer, variants with Add choice, timestamps, grading note and override), its three Run buttons, and its fill |
 | [tbscience.js](content/tbscience.js) | TB Science: the task name, status and task files, the findings (title, text, evidence, review), Missing issues, the Recommended fix, writing into contenteditables, highlights, 👍 Checked, done, and its fill; for the auto review, the page's state, its zip and its task links, as commands |
+| [tbscience-blind.js](content/tbscience-blind.js) | TB Science Blind: the four steps — task files, the axes and their routing, issues, step 3's quick check and finding cards read by the answers they offer, step 4 — and its fill; Submit blind review, Mark task done, the zip and the task list, as commands |
 | [telemanus-review.js](content/telemanus-review.js) | Telemanus's Review stage: the Review Decision group — the verdict, the notes box that follows it, the review time — read on a catch and written by the Reviewer tab's fill |
 | [main.js](content/main.js) | which project a page is, and the messages from the panel, looked up in `PAGE_PROJECTS` |
 
@@ -1819,10 +1921,12 @@ classic scripts sharing one global scope:
 | [telemanus.js](panel/telemanus.js) | Telemanus's — the Content block, the include-the-form toggle, and the two check toggles |
 | [telemanus-openended.js](panel/telemanus-openended.js) | Telemanus Open-ended's — the Content block, the include-the-form toggle, the three Run toggles, and the check results report |
 | [tbscience.js](panel/tbscience.js) | TB Science's — the Content block (status, task files, findings with their evidence, file contents), the include-contents and 👍 toggles, and the status lines |
+| [tbscience-blind.js](panel/tbscience-blind.js) | TB Science Blind's — the Content block (task, files, axes with their answers' meanings, issues, step 3, step 4), the include-contents, Submit and Mark done toggles, the status lines, and answering the page's confirm() before a submitting fill |
 | [main.js](panel/main.js) | the panel itself: tabs, the project chooser, Catch and Type, the per-tab session — it names no project |
 | [unzip.js](panel/unzip.js) | reading a zip in the panel, and a line diff |
 | [suitelife-auto.js](panel/suitelife-auto.js) | Suite Life's auto review: the reviewer folder, the zips, the review through the Claude API, the notes and their check, then fill, Submit and Continue, in a loop; its API, `.env` and folder helpers also serve TB Science |
 | [tbscience-auto.js](panel/tbscience-auto.js) | TB Science's auto review: the workspace, the task zip unpacked, the review and the writing through the Claude API, the voice gate, review.md and notes.md, then the fill, for one task or in a loop |
+| [tbscience-blind-auto.js](panel/tbscience-blind-auto.js) | TB Science Blind's auto review: the workspace, the zip into task/<name>/files/, steps 1 and 2 then step 3 through the Claude API, the voice gate at the workspace's limit, notes.md, blind_review.md and findings.md, Submit blind review and Mark task done, for one task or in a loop |
 
 To add a project: a `content/<name>.js` that registers a reader (and a filler,
 if it has one) in `PAGE_PROJECTS`, a `panel/<name>.js` that registers its
