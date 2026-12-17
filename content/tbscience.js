@@ -1364,23 +1364,69 @@ async function tbsZipBytes() {
   return { name: `${(tbsTaskName() || `task-${z.taskId || 'unknown'}`).replace(/[\\/:*?"<>|]+/g, '_')}.zip`, size: bytes.length, base64: btoa(bin) };
 }
 
-// Every link on the page that could open a task: what it says and what the
-// row around it says (a progress count, a tick), for the panel to choose from.
+// The "All tasks" list: each task's link, name, and its "11/11 checked"
+// count, read off its own row. The list's markup has not been seen, so the
+// row is found by walking up from the link to the nearest block that holds a
+// count and no other task's link - never a block around the whole list,
+// whose first count would stand for every task.
+const TBS_COUNT = /(\d+)\s*(?:\/|of)\s*(\d+)\s*(?:checked|done|reviewed)/i;
+const TBS_COUNT_LOOSE = /(\d+)\s*\/\s*(\d+)/;
+
+function tbsFirstText(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = oneLine(n.textContent);
+    if (/[a-z]/i.test(t) && !/^\d+\s*(high|medium|low)$/i.test(t)) return t;
+  }
+  return null;
+}
+
 function tbsTaskLinks() {
   const here = location.href.split('#')[0];
-  const seen = new Set();
-  const out = [];
+  const byHref = new Map();
   for (const a of document.querySelectorAll('a[href]')) {
     let url;
     try { url = new URL(a.getAttribute('href'), location.href); } catch { continue; }
     if (!/^https?:$/.test(url.protocol) || url.origin !== location.origin) continue;
     const href = url.href.split('#')[0];
-    if (href === here || seen.has(href) || a.hasAttribute('download')) continue;
+    if (href === here || a.hasAttribute('download')) continue;
     const text = oneLine(a.textContent);
-    if (/guideline|logout|log out|sign out|help|slack|download/i.test(text) || /\.(zip|pdf|csv|json)$/i.test(url.pathname)) continue;
-    seen.add(href);
-    const row = a.closest('li, tr, [class*="card"], [class*="task"], [class*="row"]') || a.parentElement;
-    out.push({ href, text, context: oneLine(row?.textContent).slice(0, 300) });
+    if (/guideline|logout|log out|sign out|help|slack|download|all tasks/i.test(text) || /\.(zip|pdf|csv|json)$/i.test(url.pathname)) continue;
+    if (!byHref.has(href)) byHref.set(href, { href, url, anchors: [] });
+    byHref.get(href).anchors.push(a);
+  }
+  // A task's own page is .../t/<id>; when the page has such links, only they count.
+  let tasks = [...byHref.values()];
+  const shaped = tasks.filter((t) => /\/t\/[^/]+\/?$/.test(t.url.pathname));
+  if (shaped.length) tasks = shaped;
+  const anchorsOf = new Map();
+  for (const t of tasks) for (const a of t.anchors) anchorsOf.set(a, t.href);
+  const holdsOther = (el, href) => [...anchorsOf].some(([a, h]) => h !== href && el.contains(a));
+
+  const out = [];
+  for (const t of tasks) {
+    let row = null;
+    let widest = t.anchors[0];
+    for (let el = t.anchors[0]; el && el !== document.body; el = el.parentElement) {
+      if (holdsOther(el, t.href)) break;
+      widest = el;
+      const txt = el.textContent || '';
+      if (TBS_COUNT.test(txt) || TBS_COUNT_LOOSE.test(txt)) { row = el; break; }
+    }
+    const box = row || widest;
+    const context = oneLine(box.textContent);
+    const m = context.match(TBS_COUNT) || context.match(TBS_COUNT_LOOSE);
+    const sev = {};
+    for (const [, n, level] of context.matchAll(/(\d+)\s*(high|medium|low)(?![a-z])/gi)) sev[level[0].toUpperCase() + level.slice(1).toLowerCase()] = Number(n);
+    out.push({
+      href: t.href,
+      text: oneLine(t.anchors[0].textContent),
+      name: tbsFirstText(box) || oneLine(t.anchors[0].textContent) || t.href,
+      context: context.slice(0, 300),
+      checked: m ? Number(m[1]) : null,
+      total: m ? Number(m[2]) : null,
+      severities: sev
+    });
   }
   return { url: here, links: out };
 }

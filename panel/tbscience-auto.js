@@ -270,11 +270,31 @@ async function tbaOpen(url, why) {
 
 // A row on the index that says it is finished: "11/11", "11 of 11", 100 %,
 // done, a tick. A count is believed over a word.
-function tbaLooksFinished(context) {
-  const c = String(context || '');
-  const frac = c.match(/(\d+)\s*(?:\/|of)\s*(\d+)/i);
-  if (frac) return Number(frac[2]) > 0 && Number(frac[1]) >= Number(frac[2]);
-  return /\b100\s*%|\bcompleted?\b|\bfinished\b|✓|✔/i.test(c);
+// A task on the list is complete when its row says so: "11/11 checked". A
+// row with no count is judged by its words; "0/0" is opened to make sure.
+function tbaLooksFinished(link) {
+  if (link.total !== null && link.total !== undefined) return link.total > 0 && link.checked >= link.total;
+  return /\b100\s*%|\bcompleted?\b|\bfinished\b|✓|✔/i.test(String(link.context || ''));
+}
+
+// Which task on "All tasks" to open: the first, top down, not complete and
+// not tried in this run. With counts on the list, only the rows that have
+// one are tasks; the rest are other links.
+function tbaPickTask(links, visited) {
+  const counted = links.filter((l) => l.total !== null && l.total !== undefined);
+  const tasks = counted.length ? counted : links;
+  const open = tasks.filter((l) => !tbaLooksFinished(l));
+  const next = open.find((l) => !visited.has(tbaKey(l.href))) || null;
+  const label = (l) => {
+    const sev = Object.entries(l.severities || {}).map(([k, n]) => `${n} ${k}`).join(' · ');
+    return `${l.name}${l.total !== null && l.total !== undefined ? ` ${l.checked}/${l.total} checked` : ''}${sev ? ` (${sev})` : ''}`;
+  };
+  const summary = counted.length
+    ? `${tasks.length} task${tasks.length === 1 ? '' : 's'} on the list, ${tasks.length - open.length} complete`
+      + (open.length ? `, not complete: ${open.map(label).join(', ')}` : '')
+      + (open.length && !next ? ' (each already tried in this run)' : '')
+    : `${links.length} link${links.length === 1 ? '' : 's'} on the page, no "checked" counts read`;
+  return { next, summary, label };
 }
 
 // The way to a task whose review is still to do. On a task page with
@@ -316,26 +336,28 @@ async function tbaReachTask(cfg, loop) {
     // The index, or some other page of the site.
     tbaRun.indexUrl = tbaRun.indexUrl || s.url;
     const { links } = await tbaCommand('taskLinks');
-    const next = links.find((l) => !tbaRun.visited.has(tbaKey(l.href)) && !tbaLooksFinished(l.context));
+    const { next, summary, label } = tbaPickTask(links, tbaRun.visited);
+    tbaLog(`All tasks: ${summary}.`);
     if (next) {
       empty = 0;
       tbaRun.visited.add(tbaKey(next.href));
-      await tbaOpen(next.href, `Opening "${next.text || next.href}"…`);
+      await tbaOpen(next.href, `Opening ${label(next)}…`);
       // Not a review page after all: it is passed over, and the index read again.
       const t = await tbaState(4);
       if (t?.tbs) {
         tbaRun.visited.delete(tbaKey(t.url));
         continue;
       }
-      tbaLog(`"${next.text || next.href}" is not a task review page; passed over.`);
+      tbaLog(`"${next.name || next.href}" is not a task review page; passed over.`);
       if (tbaRun.indexUrl) await tbaOpen(tbaRun.indexUrl, 'Back to "All tasks"…');
       continue;
     }
+    // Every task complete: the list is reloaded every few minutes (10 by
+    // default) until a new one shows up.
     empty++;
-    const mins = empty <= 1 ? 1 : every;
-    tbaLog(`No unfinished task on "${s.title || s.url}" (${links.length} link${links.length === 1 ? '' : 's'} read). `
-      + `Looking again in ${mins} min, at ${new Date(Date.now() + mins * 60000).toTimeString().slice(0, 5)}.`);
-    await tbaSleep(mins * 60000);
+    tbaLog(`No task left to review${empty > 1 ? ` (look ${empty})` : ''}. Reloading the list in ${every} min, `
+      + `at ${new Date(Date.now() + every * 60000).toTimeString().slice(0, 5)}.`);
+    await tbaSleep(every * 60000);
     await chrome.tabs.reload(tbaRun.tabId);
     await tbaSleep(2000);
   }

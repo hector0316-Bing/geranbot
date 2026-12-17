@@ -1739,11 +1739,17 @@ Unticked, it reviews one task and stops. Its code is in
    review was unsure of, or a highlight it could not give, still gets its
    👍, and is named in the log and in `notes.md` for you to check. A record
    of the run goes into `auto_reviews/`.
-7. With **Go on** ticked, after the wait under **Next task after**, the
-   task list (the page's back link) is opened, and the first task on it not
-   yet done and not visited in this run is opened. With none left, the list
-   is reloaded every 10 minutes. The first Start asks Chrome for leave to
-   reach the site, so the panel can keep working on the pages it opens.
+7. With **Go on to the next task** ticked, after the wait under **Next task
+   after**, **All tasks** (the task page's back link) is opened and its list
+   read: each task's name, its severity counts and its `11/11 checked` count,
+   taken from that task's own row. The first task from the top that is not
+   complete (fewer checked than it has findings) and not tried in this run is
+   opened, and the review starts again at 1. The run can also be started on
+   All tasks itself, or on a task that is already complete. When every task
+   on the list is complete, the list is reloaded every 10 minutes
+   (`TB_RETRY_MINUTES`) until a new one shows up. The first Start asks Chrome
+   for leave to reach the site, so the panel can keep working on the pages it
+   opens.
 
 A failed task is tried again after 30 s, 2 minutes, then 10 minutes, reusing
 a review that was already written. After three failures, one-task mode stops,
