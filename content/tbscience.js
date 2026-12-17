@@ -92,12 +92,32 @@ function tbsBadgeDone(badge) {
   return /done|checked|✓|complete|verified|reviewed/.test(t) || /\b(done|ok|checked|complete)\b/.test(cls);
 }
 
-// A block this page load has already pressed 👍 on counts as done too: if the
-// page shows it in a way not read above, pressing again could take it back.
+// How the block's 👍 and badge look, to tell a 👍 that held from one the page
+// took back.
+function tbsUpLook(block) {
+  const up = block.querySelector('.rvfoot button.up');
+  const badge = block.matches?.(TBS_FINDING) ? block.querySelector(':scope > summary .rvbadge') : null;
+  return JSON.stringify([up?.className || '', up?.getAttribute('aria-pressed') || '', up?.dataset?.done || '',
+    oneLine(up?.textContent), badge?.className || '', oneLine(badge?.textContent)]);
+}
+
+// A block this page load pressed 👍 on counts as done while it still looks as
+// it did once that press settled: if the page shows done in a way not read
+// above, pressing again could take it back. The guideline says an edit clears
+// the 👍 - a draft save landing after the press does that - and then the look
+// goes back, the mark no longer holds, and the block is pressed again.
+function tbsMarkedDone(block) {
+  const mark = block.dataset?.ccUp;
+  if (!mark) return false;
+  try {
+    const { before, after } = JSON.parse(mark);
+    return before === after || tbsUpLook(block) === after;
+  } catch { return false; }
+}
+
 function tbsBlockDone(block) {
   const badge = block.matches?.(TBS_FINDING) ? block.querySelector(':scope > summary .rvbadge') : null;
-  return tbsBadgeDone(badge) || tbsUpDone(block.querySelector('.rvfoot button.up'))
-    || block.dataset?.ccUp === '1';
+  return tbsBadgeDone(badge) || tbsUpDone(block.querySelector('.rvfoot button.up')) || tbsMarkedDone(block);
 }
 
 /* ---------- reading a finding ---------- */
@@ -872,27 +892,66 @@ async function tbsWriteControl(ctl, value, base, paste) {
 
 /* ---------- 👍 Checked, done ---------- */
 
+// Wait until the block has gone quiet: the field being written blurred, and
+// its save line ("Saved draft 8:27:49 AM") and 👍 left alone for a while. A
+// draft save that lands after the 👍 clears it, so the press waits for it.
+const TBS_QUIET_MS = 1500;
+async function tbsSettle(block, maxMs = 12000) {
+  const active = document.activeElement;
+  if (active && active !== document.body && block.contains(active)) active.blur();
+  const look = () => `${oneLine(block.querySelector('.rvfoot .st')?.textContent)}|${tbsUpLook(block)}`;
+  const start = Date.now();
+  let last = look();
+  let since = start;
+  while (Date.now() - start < maxMs) {
+    await wait(100);
+    const now = look();
+    if (now !== last) { last = now; since = Date.now(); continue; }
+    if (Date.now() - since >= TBS_QUIET_MS && !/saving|…|\.\.\./i.test(oneLine(block.querySelector('.rvfoot .st')?.textContent))) return;
+  }
+}
+
+// 👍 is pressed only on a quiet block, then looked at again once the page has
+// settled; one the page took back is pressed again, up to three times.
 async function tbsPressUp(block, base) {
   const foot = block.querySelector('.rvfoot');
   const up = foot?.querySelector('button.up');
   if (!up) return { pressed: false, why: 'no 👍 button' };
-  if (tbsBlockDone(block)) return { pressed: false, already: true };
-  if (up.disabled) return { pressed: false, why: 'the 👍 button is disabled' };
+  let presses = 0;
+  let why = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    checkCancelled();
+    await tbsSettle(block);
+    if (tbsBlockDone(block)) return presses ? { pressed: true, done: true, presses } : { pressed: false, already: true };
+    if (!await until(() => !up.disabled, { timeout: 5000, step: 100 })) { why = 'the 👍 button stayed disabled'; continue; }
 
-  const before = tbsFootState(foot).message;
-  up.scrollIntoView({ block: 'center' });
-  await wait(base * 4);
-  up.click();
-  const fresh = () => {
-    const m = tbsFootState(foot).message;
-    return m && m !== before ? m : null;
-  };
-  await until(() => tbsBlockDone(block) || fresh(), { timeout: 3000, step: 100 });
-  // A new alert under the foot is the page refusing ("Rationale required").
-  const refusal = fresh();
-  if (refusal && !tbsBlockDone(block)) return { pressed: true, done: false, why: refusal };
-  block.dataset.ccUp = '1';
-  return { pressed: true, done: true };
+    const before = tbsUpLook(block);
+    const msg = tbsFootState(foot).message;
+    const fresh = () => {
+      const m = tbsFootState(foot).message;
+      return m && m !== msg ? m : null;
+    };
+    delete block.dataset.ccUp;
+    up.scrollIntoView({ block: 'center' });
+    await wait(base * 4);
+    up.click();
+    presses++;
+    await until(() => tbsBlockDone(block) || fresh() || tbsUpLook(block) !== before, { timeout: 3000, step: 100 });
+    // A new alert under the foot is the page refusing ("Rationale required").
+    const refusal = fresh();
+    if (refusal && !tbsBlockDone(block)) { why = refusal; continue; }
+    // The look the press gave is the done look. If the page settles on some
+    // third look, that is how it shows done; back to the unpressed look is the
+    // 👍 taken back, and the next round presses again.
+    const after = tbsUpLook(block);
+    block.dataset.ccUp = JSON.stringify({ before, after });
+    await tbsSettle(block);
+    const now = tbsUpLook(block);
+    if (after !== before && now !== before && now !== after) block.dataset.ccUp = JSON.stringify({ before, after: now });
+  }
+  await tbsSettle(block);
+  if (tbsBlockDone(block)) return { pressed: true, done: true, presses };
+  return { pressed: presses > 0, done: false, why: why || `the page took the 👍 back ${presses} time${presses === 1 ? '' : 's'}` };
 }
 
 /* ---------- writing the answers back ---------- */
@@ -949,14 +1008,20 @@ async function applyTbScience(input, options = {}) {
   let filled = 0;
   let done = 0;
 
+  // Every part asked to be pressed is kept, and looked at again at the end.
+  const toPress = [];
   const press = async (block, name, ready) => {
-    if (!ready.ok) { notPressed.push(`${name} - ${ready.why}`); return; }
+    toPress.push({ block, name, ready });
+    const why = ready();
+    if (why) { notPressed.push(`${name} - ${why}`); return; }
     const r = await tbsPressUp(block, base);
     if (r.already) return;
-    if (r.done || (r.pressed && !r.why)) pressed.push(name);
+    if (r.done) pressed.push(name);
     else notPressed.push(`${name} - ${r.why || 'the page did not take it'}`);
     await gapPause(gap);
   };
+  const rationaleIn = (foot) => () => ((foot?.querySelector('input.cm, textarea.cm')?.value || '').trim()
+    ? null : 'no rationale, which the page requires');
 
   try {
     for (const row of rows) {
@@ -997,11 +1062,10 @@ async function applyTbScience(input, options = {}) {
         }
       }
 
-      let unlit = null;
       for (const h of row.highlight || []) {
         checkCancelled();
         const r = await tbsSetHighlight(ev, h, base);
-        if (!r.ok) { fail('highlight', r.why); unlit = r.why; } else if (!r.already) highlighted.push(`${name} ${h.file} ${h.from}-${h.to}`);
+        if (!r.ok) fail('highlight', r.why); else if (!r.already) highlighted.push(`${name} ${h.file} ${h.from}-${h.to}`);
         await gapPause(gap);
       }
 
@@ -1034,9 +1098,7 @@ async function applyTbScience(input, options = {}) {
       if (ok) filled++;
 
       if (row.done === false || (!pressDone && row.done !== true)) continue;
-      const rationale = (foot?.querySelector('input.cm, textarea.cm')?.value || '').trim();
-      await press(det, name, !rationale ? { ok: false, why: 'no rationale, which the page requires' }
-        : unlit ? { ok: false, why: `the highlight is not right yet - ${unlit}` } : { ok: true });
+      await press(det, name, rationaleIn(foot));
     }
 
     if (a.missing) {
@@ -1119,8 +1181,8 @@ async function applyTbScience(input, options = {}) {
       if (ok) filled++;
 
       if (m.done !== false && (pressDone || m.done === true)) {
-        const answered = tbsIssueItems().length > 0 || block.querySelector('input.rvnone')?.checked;
-        await press(block, 'Missing issues', answered ? { ok: true } : { ok: false, why: 'no issue added and Nothing missing not ticked' });
+        await press(block, 'Missing issues', () => (tbsIssueItems().length > 0 || block.querySelector('input.rvnone')?.checked
+          ? null : 'no issue added and Nothing missing not ticked'));
       }
     }
 
@@ -1177,9 +1239,23 @@ async function applyTbScience(input, options = {}) {
       if (ok) filled++;
 
       if (f.done !== false && (pressDone || f.done === true)) {
-        const rationale = (foot?.querySelector('input.cm, textarea.cm')?.value || '').trim();
-        await press(fix, 'Recommended fix', rationale ? { ok: true } : { ok: false, why: 'no rationale, which the page requires' });
+        await press(fix, 'Recommended fix', rationaleIn(foot));
       }
+    }
+
+    // A draft save that lands late takes a 👍 back: once everything is
+    // written, every part asked for is looked at again and pressed again.
+    for (const t of toPress) {
+      checkCancelled();
+      if (t.ready() || tbsBlockDone(t.block)) continue;
+      progress = { index: done, total, phase: 'writing', unit: 'part', text: `👍 again on ${t.name}…` };
+      const r = await tbsPressUp(t.block, base);
+      const i = notPressed.findIndex((x) => x.startsWith(`${t.name} - `));
+      if (r.done) {
+        if (i >= 0) notPressed.splice(i, 1);
+        if (!pressed.includes(t.name)) pressed.push(t.name);
+        warnings.push(`${t.name}: its 👍 had gone, and was pressed again.`);
+      } else if (i < 0) notPressed.push(`${t.name} - ${r.why || 'the page did not take it'}`);
     }
   } finally {
     busy = false;
@@ -1212,6 +1288,16 @@ async function applyTbScience(input, options = {}) {
 
 // What the tab shows: a task's review page, or not - the "All tasks" index,
 // say - and how far the review on it has got.
+// Every block that takes a 👍, by name.
+function tbsUpBlocks() {
+  const out = tbsFindings().map((det, i) => ({ block: det, name: `Finding ${i + 1}` }));
+  const missing = tbsMissingBlock();
+  if (missing?.querySelector('.rvfoot button.up')) out.push({ block: missing, name: 'Missing issues' });
+  const fix = tbsFixBlock();
+  if (fix?.querySelector('.rvfoot button.up')) out.push({ block: fix, name: 'Recommended fix' });
+  return out;
+}
+
 function tbsState() {
   const tbs = isTbsPage();
   const all = tbs ? tbsFindings() : [];
@@ -1219,6 +1305,7 @@ function tbsState() {
   const missing = tbsMissingBlock();
   const fix = tbsFixBlock();
   return {
+    notDone: tbs ? tbsUpBlocks().filter((x) => !tbsBlockDone(x.block)).map((x) => x.name) : [],
     tbs,
     url: location.href,
     title: document.title || null,
@@ -1229,6 +1316,39 @@ function tbsState() {
     allDone: tbs && done === all.length && (!missing || tbsBlockDone(missing)) && (!fix || tbsBlockDone(fix)),
     indexUrl: document.querySelector('a.back[href]')?.href || null
   };
+}
+
+// 👍 on every part that has not got it, where the page has what it needs
+// (a rationale; on Missing issues an issue or Nothing missing).
+async function tbsPressAll() {
+  if (busy) throw new Error('Already typing. Press Stop first.');
+  if (!isTbsPage()) throw new Error('This does not look like a TB Science review page.');
+  const pressed = [];
+  const notPressed = [];
+  busy = true;
+  cancelled = false;
+  stayAwake();
+  try {
+    const todo = tbsUpBlocks().filter((x) => !tbsBlockDone(x.block));
+    for (const [i, { block, name }] of todo.entries()) {
+      checkCancelled();
+      progress = { index: i + 1, total: todo.length, phase: 'writing', unit: 'part', text: `👍 on ${name}…` };
+      if (block.matches(TBS_FINDING)) await tbsOpen(block);
+      const foot = block.querySelector('.rvfoot');
+      const why = block === tbsMissingBlock()
+        ? (tbsIssueItems().length > 0 || block.querySelector('input.rvnone')?.checked ? null : 'no issue added and Nothing missing not ticked')
+        : ((foot?.querySelector('input.cm, textarea.cm')?.value || '').trim() ? null : 'no rationale, which the page requires');
+      if (why) { notPressed.push(`${name} - ${why}`); continue; }
+      const r = await tbsPressUp(block, 200);
+      if (r.done || r.already) pressed.push(name);
+      else notPressed.push(`${name} - ${r.why || 'the page did not take it'}`);
+    }
+  } finally {
+    busy = false;
+    progress = null;
+    letSleep();
+  }
+  return { pressed, notPressed, state: tbsState() };
 }
 
 // The "Download all task files" zip, fetched by the page itself, with its
@@ -1273,6 +1393,7 @@ PAGE_PROJECTS.tbscience = {
   apply: applyTbScience,
   commands: {
     state: async () => tbsState(),
+    pressAll: tbsPressAll,
     zip: tbsZipBytes,
     taskLinks: async () => tbsTaskLinks()
   },

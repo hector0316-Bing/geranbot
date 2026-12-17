@@ -18,8 +18,9 @@
       task/<name>/notes.md and review.md are written;
    5. after the wait chosen, the answers go into the page - titles, text,
       highlights, verdict, severity, rationale, Missing issues, the fix -
-      and 👍 Checked, done is pressed on each part, except where the review
-      was unsure: that is left for the user;
+      and 👍 Checked, done is pressed on every part, then looked at again
+      and pressed again until each part has it (what the review doubted
+      is in the log and notes.md to check);
    6. with "Go on" ticked, the next unfinished task is opened from the
       index after the wait chosen, and it starts again at 1.
 
@@ -867,8 +868,9 @@ function tbaAnswers(data, review, w) {
     if (t.title && f.title_problem) row.title = t.title;
     if (t.text && f.text_problem) row.text = t.text;
     if (!f.highlight_ok && f.highlight?.file) row.highlight = f.highlight;
-    if (f.unsure) { row.done = false; holds.push(`Finding ${p.n} - unsure: ${f.unsure}`); }
-    else if (!f.highlight_ok && !f.highlight?.file) { row.done = false; holds.push(`Finding ${p.n} - highlight: ${f.highlight_note}`); }
+    // 👍 goes on every part; what the review doubted is kept for you to look at.
+    if (f.unsure) holds.push(`Finding ${p.n} - unsure: ${f.unsure}`);
+    else if (!f.highlight_ok && !f.highlight?.file) holds.push(`Finding ${p.n} - highlight: ${f.highlight_note}`);
     return row;
   });
   const answers = { findings };
@@ -886,7 +888,7 @@ function tbaAnswers(data, review, w) {
   if (c.fix && review.fix) {
     answers.fix = { verdict: review.fix.verdict, rationale: w.fix?.rationale || '' };
     if ((review.fix.bullet_problems || []).length && w.fix?.bullets) answers.fix.bullets = w.fix.bullets;
-    if (review.fix.unsure) { answers.fix.done = false; holds.push(`Recommended fix - unsure: ${review.fix.unsure}`); }
+    if (review.fix.unsure) holds.push(`Recommended fix - unsure: ${review.fix.unsure}`);
   }
   return { answers, holds };
 }
@@ -955,7 +957,7 @@ function tbaNotesMd(cfg, data, review, written, holds, fromZip, usage) {
       `- Text: ${f.text_problem || 'right as it is'}`,
       `- Highlight: ${f.highlight_ok ? 'right as it is' : `${f.highlight?.file ? `${f.highlight.file} lines ${f.highlight.from}-${f.highlight.to}` : 'not set'}${f.highlight_note ? `. ${f.highlight_note}` : ''}`}`,
       `- Rationale facts: ${f.rationale_facts}`);
-    if (f.unsure) lines.push(`- **Unsure, left without 👍:** ${f.unsure}`);
+    if (f.unsure) lines.push(`- **Unsure (👍 pressed; please check):** ${f.unsure}`);
     if ((f.checked || []).length) lines.push('- Checked:', ...f.checked.map((x) => `  - ${x}`));
     lines.push('');
   }
@@ -963,7 +965,7 @@ function tbaNotesMd(cfg, data, review, written, holds, fromZip, usage) {
     lines.push('## Recommended fix', '', `- Verdict: ${review.fix.verdict}`,
       ...(review.fix.bullet_problems || []).map((b) => `- Bullet ${b.bullet}: ${b.problem}`),
       `- Rationale facts: ${review.fix.rationale_facts}`);
-    if (review.fix.unsure) lines.push(`- **Unsure, left without 👍:** ${review.fix.unsure}`);
+    if (review.fix.unsure) lines.push(`- **Unsure (👍 pressed; please check):** ${review.fix.unsure}`);
     lines.push('');
   }
   const m = review.missing || {};
@@ -971,7 +973,7 @@ function tbaNotesMd(cfg, data, review, written, holds, fromZip, usage) {
     ...(m.issues || []).map((x, i) => `- Issue ${i + 1} (${x.severity}, ${x.type}): ${x.description_facts} Evidence: ${x.evidence}`), '');
   lines.push('## Please check before trusting the thumbs up', '',
     ...((review.please_check || []).length ? review.please_check.map((x) => `- ${x}`) : ['- Nothing to flag.']),
-    ...holds.map((x) => `- Left without 👍: ${x}`), '');
+    ...holds.map((x) => `- 👍 pressed, but in doubt: ${x}`), '');
   if ((review.not_seen || []).length) lines.push('## Not seen', '', ...review.not_seen.map((x) => `- ${x}`), '');
   lines.push('## Auto review', '', `- Review model: ${cfg.TB_REVIEW_MODEL}`, `- Writer model: ${written.model}`,
     '- Read, not run: no grader or script ran.', '- Voice gate: PASS',
@@ -1052,7 +1054,7 @@ async function tbaOneTask(cfg, docs, at) {
   await tbaWrite(`${dir}/review.md`, tbaReviewMd(data, review, written.written));
   await tbaWrite(`${dir}/notes.md`, tbaNotesMd(cfg, data, review, written, holds, kept.fromZip, usage));
   tbaLog(`Wrote ${dir}/notes.md and review.md. Tokens: ${slaTokens(usage)}.`);
-  for (const h of holds) tbaLog(`Left without 👍 for you: ${h}`);
+  for (const h of holds) tbaLog(`In doubt (👍 pressed all the same; please check): ${h}`);
   for (const p of review.please_check || []) tbaLog(`Please check: ${p}`);
   if (mine()) { editor.value = block; save(); }
   tbaCheckStop();
@@ -1063,7 +1065,7 @@ async function tbaOneTask(cfg, docs, at) {
   }
 
   const entry = $('tbAutoEntry').value === 'type' ? 'type' : 'paste';
-  const pressDone = $('tbAutoDone').checked;
+  const pressDone = true; // 👍 is not optional in the auto review
   const fill = async () => (await send({
     type: 'APPLY',
     data: { answers },
@@ -1079,7 +1081,19 @@ async function tbaOneTask(cfg, docs, at) {
   }
   tbaLog(PROJECTS.tbscience.applyStatus(result).msg);
 
-  const after = await tbaState(3);
+  // Every part must end with its 👍. One the page took back, or that did not
+  // go, is pressed again; a task left short of that is tried again.
+  let after = await tbaState(3);
+  for (let round = 1; after && !after.allDone && round <= 3; round++) {
+    tbaLog(`No 👍 yet on: ${(after.notDone || []).join(', ') || 'some part'}; pressing again (round ${round} of 3)…`);
+    await tbaSleep(2000);
+    const r = await tbaCommand('pressAll');
+    if (r.notPressed.length) tbaLog(`Not pressed: ${r.notPressed.join('; ')}`);
+    after = r.state;
+  }
+  if (!after?.allDone) {
+    throw new Error(`Not every part has its 👍${after?.notDone?.length ? ` (still without: ${after.notDone.join(', ')})` : ''}.`);
+  }
   await tbaWrite(recordPath, `${JSON.stringify({
     task: c.task, url: c.url, caughtAt: data.caughtAt, status: c.status,
     findings: review.findings, fix: review.fix || null, missing: review.missing,
@@ -1140,7 +1154,7 @@ async function tbaStart() {
         tbaRun.visited.add(tbaKey(r.url));
         tries.delete(tbaKey(r.url));
         finished++;
-        tbaLog(`${r.task} — ${r.allDone ? 'every part has its 👍' : `${r.done} of ${r.total} findings have their 👍; the rest are for you`}.`);
+        tbaLog(`${r.task} — every part has its 👍.`);
         if (!loop) {
           tbaLog('One task done; stopping, as "Go on to the next task" is unticked.');
           break;
@@ -1218,7 +1232,7 @@ $('tbAutoKey').addEventListener('change', async () => {
   slaShowKey();
 });
 
-const TBA_SETTINGS = [['tbAutoLoop', 'checked', false], ['tbAutoDone', 'checked', true],
+const TBA_SETTINGS = [['tbAutoLoop', 'checked', false],
   ['tbAutoEntry', 'value', 'paste'], ['tbAutoFill', 'value', '540-660'], ['tbAutoNext', 'value', '20-60']];
 
 for (const [id, prop] of TBA_SETTINGS) {

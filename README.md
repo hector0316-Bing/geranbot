@@ -1672,7 +1672,12 @@ typing makes. With **Press 👍 Checked, done** ticked, 👍 is pressed on each
 part once it is written, but only where the rationale it requires is there
 (and on Missing issues only once an issue is added or Nothing missing is
 ticked); a part already checked is not pressed again, and an alert the page
-puts up instead is reported. `"done": false` on a part skips it. Sending a
+puts up instead is reported. The guideline says an edit clears the 👍, and the
+page's draft save of the rationale can land just after it, so each 👍 waits
+until the block's save line has gone quiet, is looked at again once the page
+settles, and is pressed again if the page took it back, up to three times.
+Once everything is written, every part is looked at once more. `"done":
+false` on a part skips it. Sending a
 fresh catch straight back changes nothing.
 
 `"highlight"` sets which evidence lines are highlighted: `"file:from-to"`,
@@ -1727,10 +1732,13 @@ Unticked, it reviews one task and stops. Its code is in
    the **Enter the answers** choice and the Input tab's Pace and Gap. It
    writes the titles, texts and highlights that needed changing, then the
    verdict, severity and rationale of every finding, Missing issues and the
-   fix. With **Press 👍 Checked, done** ticked, 👍 goes on each part, except
-   where the review was unsure or a wanted highlight was not given. Those
-   are left for you and named in the log. A record of the run goes into
-   `auto_reviews/`.
+   fix. 👍 Checked, done is not optional here: it is pressed on every part.
+   Afterwards the panel asks the page which parts are still without it, and
+   presses those again, up to three rounds. A task still short of a 👍 is
+   tried again, so the run never moves on with a part unchecked. What the
+   review was unsure of, or a highlight it could not give, still gets its
+   👍, and is named in the log and in `notes.md` for you to check. A record
+   of the run goes into `auto_reviews/`.
 7. With **Go on** ticked, after the wait under **Next task after**, the
    task list (the page's back link) is opened, and the first task on it not
    yet done and not visited in this run is opened. With none left, the list
