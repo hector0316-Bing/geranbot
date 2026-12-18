@@ -40,7 +40,8 @@ const TBA_DEFAULTS = {
   TB_WRITER_MODEL: 'claude-sonnet-5-5',
   TB_REVIEW_EFFORT: 'high',
   TB_MAX_TURNS: '120',
-  TB_RETRY_MINUTES: '10'
+  TB_RETRY_MINUTES: '10',
+  TB_LIST_WAIT_SECONDS: '60'
 };
 
 const TBA_TASK_DIR = 'task';
@@ -369,6 +370,31 @@ function tbaLooksFinished(link) {
   return /\b100\s*%|\bcompleted?\b|\bfinished\b|✓|✔/i.test(String(link.context || ''));
 }
 
+// All tasks loads each task's status late: read at once, a task already
+// checked can still show as not reviewed, and gets opened again. So the list
+// is read only once the page has been open a minute (TB_LIST_WAIT_SECONDS),
+// and then twice, 5 s apart, until two reads agree.
+async function tbaSettledList(cfg, s) {
+  const wait = Math.max(0, Number(cfg.TB_LIST_WAIT_SECONDS ?? 60) || 0) * 1000;
+  const left = wait - (Number(s.openFor) || 0);
+  if (left > 1000) {
+    tbaLog(`All tasks is open; giving the task statuses ${Math.round(left / 1000)} s to load before choosing.`);
+    await tbaSleep(left);
+  }
+  const read = async () => (await tbaCommand('taskLinks')).links;
+  const sig = (links) => links.map((l) => `${l.href} ${l.checked}/${l.total} ${l.context}`).join('\n');
+  let links = await read();
+  for (let i = 0; i < 12; i++) {
+    await tbaSleep(5000);
+    const again = await read();
+    if (sig(again) === sig(links)) return again;
+    links = again;
+    if (i === 0) tbaLog('The task statuses are still changing; waiting for them to settle…');
+  }
+  tbaLog('The task statuses kept changing for a minute; going by the latest read.');
+  return links;
+}
+
 // Which task on "All tasks" to open: the first, top down, not complete and
 // not tried in this run. With counts on the list, only the rows that have
 // one are tasks; the rest are other links.
@@ -427,7 +453,7 @@ async function tbaReachTask(cfg, loop) {
 
     // The index, or some other page of the site.
     tbaRun.indexUrl = tbaRun.indexUrl || s.url;
-    const { links } = await tbaCommand('taskLinks');
+    const links = await tbaSettledList(cfg, s);
     const { next, summary, label } = tbaPickTask(links, tbaRun.visited);
     tbaLog(`All tasks: ${summary}.`);
     if (next) {
