@@ -1755,6 +1755,17 @@ Unticked, it reviews one task and stops. Its code is in
    for leave to reach the site, so the panel can keep working on the pages it
    opens.
 
+**While it runs**, a strip under the Start button says so: a spinner, the step
+under way and how long it has taken ("Reviewing — step 5…, 1 min 12 s"); during
+a wait, how long is left and when it ends ("8 min 41 s left, until 14:32");
+while the answers go in, the page's own progress ("Finding 4 of 11…"). The
+**Auto review** tab carries a pulsing dot, so a run shows from the other tabs
+too. When the run ends the strip says how: finished, stopped by you, or stopped
+by an error, and when. A run keeps going with the browser behind another
+window: Chrome slows the timers of a covered or minimised window, the side
+panel's included, so while the panel is hidden its waits are timed by the
+service worker, as the page's are.
+
 A failed task is tried again after 30 s, 2 minutes, then 10 minutes, reusing
 a review that was already written. After three failures, one-task mode stops,
 and loop mode passes the task over. Nothing is run: no grader and no Python.

@@ -630,6 +630,72 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
 #tbAuto .check input, #tbbAuto .check input { margin-top: 2px; flex: none; }
 .auto-start { width: 100%; }
 
+/* A run in progress: a spinner, what it is doing, and for how long - or,
+   while it waits, when the wait ends. Once it ends: how it ended. */
+.auto-run {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  font-size: 12px;
+}
+
+.auto-spin {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 2px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: auto-spin .8s linear infinite;
+}
+
+.auto-run.waiting .auto-spin { animation-duration: 2.4s; }
+.auto-run.ended .auto-spin { display: none; }
+.auto-run.ended { border-color: var(--line); background: var(--field); }
+.auto-run.ended.ok { color: var(--ok); }
+.auto-run.ended.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--line)); }
+
+.auto-run-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auto-run-time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes auto-spin { to { transform: rotate(360deg); } }
+
+/* The Auto review tab carries a dot while a run is going, seen from any tab. */
+.tab.auto-running::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  vertical-align: middle;
+  animation: pulse-fade 1.4s ease-in-out infinite;
+}
+
+button.tab[aria-selected="true"].auto-running::after { background: var(--accent-fg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .auto-spin { animation-duration: 3s; }
+  .tab.auto-running::after { animation: none; }
+}
+
 /* The log has the tab to itself, so it takes most of its height. */
 .auto-log {
   margin: 8px 0 0;

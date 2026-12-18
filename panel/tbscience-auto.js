@@ -57,14 +57,28 @@ const tbaStopped = () => tbaRun?.abort.signal.aborted;
 function tbaCheckStop() {
   if (tbaStopped()) throw new Error('Stopped.');
 }
-const tbaSleep = (ms) => slaSleep(ms, tbaRun.abort.signal);
+async function tbaSleep(ms) {
+  const run = tbaRun;
+  // A wait long enough to look like a stop is shown with its end time.
+  const shown = ms >= 4000 && run;
+  if (shown) { run.wait = { until: Date.now() + ms }; tbaRender(); }
+  try {
+    await slaSleep(ms, run.abort.signal);
+  } finally {
+    if (shown && run.wait?.until) { run.wait = null; tbaRender(); }
+  }
+}
 
 /* ---------- the log ---------- */
 
 function tbaLog(line) {
   const at = new Date().toTimeString().slice(0, 8);
   const run = tbaRun;
-  if (run) run.log.push(`${at}  ${line}`);
+  if (run) {
+    run.log.push(`${at}  ${line}`);
+    run.step = { text: String(line).split('\n')[0], since: Date.now() };
+    tbaRender();
+  }
   const el = $('tbAutoLog');
   if (!run || sessionTabId === run.tabId) {
     el.hidden = false;
@@ -73,6 +87,81 @@ function tbaLog(line) {
     setStatus(line);
   }
 }
+
+/* ---------- is it working? ---------- */
+
+// The strip under Start: a spinner, the step under way and how long it has
+// taken - or, while it waits, how long is left and when the wait ends; the
+// page's own progress while it fills. It is redrawn each second, and at once
+// when the panel comes back into sight. Once the run ends it says how.
+function tbaFor(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 60) return `${sec} s`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')} s`;
+  return `${Math.floor(sec / 3600)} h ${String(Math.floor(sec / 60) % 60).padStart(2, '0')} min`;
+}
+
+function tbaRender() {
+  const run = tbaRun;
+  const box = $('tbAutoRun');
+  if (!run) return;
+  $('tabAuto').classList.add('auto-running');
+  if (sessionTabId !== run.tabId) { box.hidden = true; return; }
+  const now = Date.now();
+  const step = run.step || { text: 'Starting…', since: run.startedAt };
+  let text = step.text;
+  let time;
+  if (run.wait) {
+    time = `${tbaFor(run.wait.until - now)} left, until ${new Date(run.wait.until).toTimeString().slice(0, 5)}`;
+  } else {
+    if (run.filling && run.page) text = run.page;
+    time = tbaFor(now - step.since);
+  }
+  box.hidden = false;
+  box.className = `auto-run${run.wait ? ' waiting' : ''}`;
+  $('tbAutoRunText').textContent = text;
+  $('tbAutoRunText').title = `${text}\nRunning since ${new Date(run.startedAt).toTimeString().slice(0, 5)}.`;
+  $('tbAutoRunTime').textContent = time;
+}
+
+// While the answers go in, what the page says it is on: "Finding 4 of 11…".
+async function tbaPollPage() {
+  const run = tbaRun;
+  if (!run?.filling || run.pinging) return;
+  run.pinging = true;
+  try {
+    const res = await send({ type: 'PING' }, run.tabId);
+    const p = res.progress;
+    run.page = res.busy && p ? (p.text || `${p.phase} ${p.index} of ${p.total}…`) : null;
+  } catch { /* the page is busy navigating; the next tick asks again */ } finally {
+    run.pinging = false;
+  }
+}
+
+function tbaTicker(on) {
+  const run = tbaRun;
+  if (!run) return;
+  clearInterval(run.ticker);
+  run.ticker = null;
+  if (!on) return;
+  let n = 0;
+  run.ticker = setInterval(() => {
+    tbaRender();
+    if (++n % 2 === 0) tbaPollPage();
+  }, 1000);
+}
+
+function tbaShowEnd(kind, text) {
+  $('tabAuto').classList.remove('auto-running');
+  const box = $('tbAutoRun');
+  box.hidden = false;
+  box.className = `auto-run ended ${kind}`;
+  $('tbAutoRunText').textContent = text;
+  $('tbAutoRunText').title = text;
+  $('tbAutoRunTime').textContent = `at ${new Date().toTimeString().slice(0, 5)}`;
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tbaRender(); });
 
 /* ---------- the workspace ---------- */
 
@@ -1109,27 +1198,35 @@ async function tbaOneTask(cfg, docs, at) {
     options: { project: 'tbscience', speed: Number($('speed').value), entry, gap: Number($('gap').value), pressDone }
   }, tbaRun.tabId)).result;
   tbaLog(entry === 'type' ? 'Typing the answers into the page, key by key…' : 'Pasting the answers into the page, one field at a time…');
-  let result = await fill();
-  const gaps = (r) => r.filled < r.requested || r.skippedFields.length || r.refused.length || r.truncated.length;
-  if (gaps(result)) {
-    tbaLog(`Not every answer went in; filling once more.\n${PROJECTS.tbscience.applyStatus(result).msg}`);
-    await tbaSleep(2000);
+  let result;
+  let after;
+  tbaRun.filling = true;
+  try {
     result = await fill();
-  }
-  tbaLog(PROJECTS.tbscience.applyStatus(result).msg);
+    const gaps = (r) => r.filled < r.requested || r.skippedFields.length || r.refused.length || r.truncated.length;
+    if (gaps(result)) {
+      tbaLog(`Not every answer went in; filling once more.\n${PROJECTS.tbscience.applyStatus(result).msg}`);
+      await tbaSleep(2000);
+      result = await fill();
+    }
+    tbaLog(PROJECTS.tbscience.applyStatus(result).msg);
 
-  // Every part must end with its 👍. One the page took back, or that did not
-  // go, is pressed again; a task left short of that is tried again.
-  let after = await tbaState(3);
-  for (let round = 1; after && !after.allDone && round <= 3; round++) {
-    tbaLog(`No 👍 yet on: ${(after.notDone || []).join(', ') || 'some part'}; pressing again (round ${round} of 3)…`);
-    await tbaSleep(2000);
-    const r = await tbaCommand('pressAll');
-    if (r.notPressed.length) tbaLog(`Not pressed: ${r.notPressed.join('; ')}`);
-    after = r.state;
-  }
-  if (!after?.allDone) {
-    throw new Error(`Not every part has its 👍${after?.notDone?.length ? ` (still without: ${after.notDone.join(', ')})` : ''}.`);
+    // Every part must end with its 👍. One the page took back, or that did not
+    // go, is pressed again; a task left short of that is tried again.
+    after = await tbaState(3);
+    for (let round = 1; after && !after.allDone && round <= 3; round++) {
+      tbaLog(`No 👍 yet on: ${(after.notDone || []).join(', ') || 'some part'}; pressing again (round ${round} of 3)…`);
+      await tbaSleep(2000);
+      const r = await tbaCommand('pressAll');
+      if (r.notPressed.length) tbaLog(`Not pressed: ${r.notPressed.join('; ')}`);
+      after = r.state;
+    }
+    if (!after?.allDone) {
+      throw new Error(`Not every part has its 👍${after?.notDone?.length ? ` (still without: ${after.notDone.join(', ')})` : ''}.`);
+    }
+  } finally {
+    tbaRun.filling = false;
+    tbaRun.page = null;
   }
   await tbaWrite(recordPath, `${JSON.stringify({
     task: c.task, url: c.url, caughtAt: data.caughtAt, status: c.status,
@@ -1161,9 +1258,15 @@ async function tbaStart() {
   if (!(await tbaAllowed(true))) return setStatus('The workspace folder needs leave to be written to.', 'err');
 
   const loop = $('tbAutoLoop').checked;
-  tbaRun = { tabId: sessionTabId, abort: new AbortController(), log: [], kept: new Map(), visited: new Set(), indexUrl: null };
+  tbaRun = {
+    tabId: sessionTabId, abort: new AbortController(), log: [], kept: new Map(), visited: new Set(), indexUrl: null,
+    startedAt: Date.now(), step: null, wait: null, filling: false, page: null, ticker: null
+  };
   tbaSetRunning(true);
+  tbaTicker(true);
+  tbaRender();
   let finished = 0;
+  let ending = null;
   try {
     // A loop leaves this page, and leave to script a page given by the
     // toolbar click lasts only while the tab stays on it - so the site is
@@ -1194,6 +1297,7 @@ async function tbaStart() {
         tbaLog(`${r.task} — every part has its 👍.`);
         if (!loop) {
           tbaLog('One task done; stopping, as "Go on to the next task" is unticked.');
+          ending = ['ok', `Finished: ${r.task} reviewed, every part checked.`];
           break;
         }
         const [lo, hi] = ($('tbAutoNext').value || '20-60').split('-').map(Number);
@@ -1224,9 +1328,13 @@ async function tbaStart() {
     const stopped = e.message === 'Stopped.';
     tbaLog(stopped ? `Stopped. ${finished} task${finished === 1 ? '' : 's'} reviewed.` : `${e.message}\n${finished} task${finished === 1 ? '' : 's'} reviewed before this.`);
     if (sessionTabId === tbaRun.tabId) statusEl.className = `status ${stopped ? '' : 'err'}`;
+    const done = `${finished} task${finished === 1 ? '' : 's'} reviewed`;
+    ending = stopped ? ['', `Stopped by you; ${done}.`] : ['err', `Stopped by an error: ${e.message.split('\n')[0]} (${done})`];
   } finally {
     const mine = sessionTabId === tbaRun.tabId;
+    tbaTicker(false);
     tbaRun = null;
+    tbaShowEnd(...(ending || ['', 'Not running.']));
     if (mine) { tbaSetRunning(false); refresh(); }
   }
 }

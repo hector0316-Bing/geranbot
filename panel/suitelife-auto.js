@@ -63,9 +63,39 @@ const SLA_REBUTTALS = [
 let slaRun = null;       // { tabId, abort, log: [] } while the loop is going
 let slaFolder = null;    // the reviewer folder's handle
 
+// A wait that keeps time with the panel's window behind another one. Chrome
+// slows a hidden page's timers - the side panel's too, once its window is
+// covered or minimised - to one a second, and after a few minutes to one a
+// minute, so a run made of short waits crawled and looked stopped. While the
+// panel is hidden the waiting is handed to the service worker, as the page
+// scripts do (background.js, SLEEP); in sight it is plain timers, a second at
+// a time, so a wait notices the panel going behind.
 const slaSleep = (ms, signal) => new Promise((resolve, reject) => {
-  const t = setTimeout(resolve, ms);
-  signal?.addEventListener('abort', () => { clearTimeout(t); reject(new Error('Stopped.')); }, { once: true });
+  if (signal?.aborted) { reject(new Error('Stopped.')); return; }
+  const end = Date.now() + Math.max(0, ms);
+  let timer = null;
+  let over = false;
+  const finish = (fn) => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+    fn();
+  };
+  const onAbort = () => finish(() => reject(new Error('Stopped.')));
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const step = () => {
+    if (over) return;
+    const left = end - Date.now();
+    if (left <= 0) { finish(resolve); return; }
+    if (document.hidden && chrome.runtime?.sendMessage) {
+      chrome.runtime.sendMessage({ type: 'SLEEP', ms: Math.min(left, 30000) })
+        .then(step, () => { timer = setTimeout(step, Math.min(left, 1000)); });
+    } else {
+      timer = setTimeout(step, Math.min(left, 1000));
+    }
+  };
+  step();
 });
 
 function slaCheckStop() {
