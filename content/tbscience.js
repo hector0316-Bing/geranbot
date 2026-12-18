@@ -304,7 +304,9 @@ function tbsControlHint(ctl) {
     ctl.getAttribute('data-rv'), ctl.getAttribute('placeholder'), ctl.getAttribute('aria-label'),
     ctl.getAttribute('name'), ctl.className,
     label ? label.textContent : '',
-    before?.matches('.rvtl, label, b, span') ? before.textContent : ''
+    before?.matches('.rvtl, label, b, span') ? before.textContent : '',
+    // A select's empty first option names it: "Type…", "Severity…".
+    ctl.tagName === 'SELECT' && ctl.options[0] && !ctl.options[0].value ? ctl.options[0].textContent : ''
   ].filter(Boolean).join(' ').toLowerCase();
 }
 
@@ -336,12 +338,25 @@ function tbsIssueControls(el) {
     if (role && !out[role]) out[role] = ctl;
     else loose.push(ctl);
   }
-  // In order: the first loose text field is the title, the next the text.
-  for (const role of ['title', 'text']) {
-    if (out[role]) continue;
-    const i = loose.findIndex((c) => c.tagName !== 'SELECT');
-    if (i >= 0) out[role] = loose.splice(i, 1)[0];
+  // A select that is not the severity, with no name of its own, is the type.
+  if (!out.type) {
+    const i = loose.findIndex((c) => c.tagName === 'SELECT' && !tbsIsSeveritySelect(c)
+      && !Array.from(c.options).some((o) => /real issue|duplicate|fix is/i.test(o.textContent)));
+    if (i >= 0) out.type = loose.splice(i, 1)[0];
   }
+  // In order: the text first. A form with its text box found already has no
+  // title (TB Science's has description, type, severity and evidence), so a
+  // box left over is the evidence; otherwise the first is the title.
+  const nextBox = () => {
+    const i = loose.findIndex((c) => c.tagName !== 'SELECT');
+    return i >= 0 ? loose.splice(i, 1)[0] : null;
+  };
+  if (out.text && !out.evidence) out.evidence = nextBox() || undefined;
+  if (!out.text) {
+    if (!out.title) out.title = nextBox() || undefined;
+    out.text = nextBox() || undefined;
+  }
+  for (const k of Object.keys(out)) if (!out[k]) delete out[k];
   return out;
 }
 
@@ -706,6 +721,24 @@ function tbsMatchOption(sel, value) {
     || opts.find((o) => o.value && tbsLoose(o.value) === w)
     || (w.length >= 3 ? opts.find((o) => tbsLoose(o.textContent).startsWith(w)) : null)
     || null;
+}
+
+// A missing issue's type as the page's select has it ("correct work fails",
+// "shortcut passes", "other"): the wording itself, else what it means, else
+// "other", said in a warning.
+function tbsIssueType(sel, value) {
+  const exact = tbsMatchOption(sel, value);
+  if (exact && exact.value !== '') return { value: oneLine(exact.textContent) };
+  const opts = Array.from(sel.options).filter((o) => o.value !== '' && !/^type\b/i.test(oneLine(o.textContent)));
+  const v = String(value || '').toLowerCase();
+  const find = (re) => opts.find((o) => re.test(oneLine(o.textContent)));
+  const meant = /shortcut|cheat|hack|gam(e|ing)|bypass|false pass|false positive|wrong .*pass|weak|loose|lenient|accepts?/.test(v) ? find(/shortcut|pass/i)
+    : /correct|valid|false fail|false negative|reject|strict|fails?\b|too hard|breaks?/.test(v) ? find(/correct|fail/i)
+      : null;
+  if (meant) return { value: oneLine(meant.textContent), note: `type "${value}" taken as "${oneLine(meant.textContent)}".` };
+  const other = find(/^other$/i);
+  if (other) return { value: oneLine(other.textContent), note: `type "${value}" is not on the page's list; "other" chosen.` };
+  return { value };
 }
 
 function tbsValidate(a, findings) {
@@ -1137,6 +1170,17 @@ async function applyTbScience(input, options = {}) {
         if (issue.evidence && !ctls.evidence && ctls.text) {
           issue.text = [issue.text, issue.evidence].filter(Boolean).join('\n\n');
           delete issue.evidence;
+        }
+        // No title box: the title opens the description.
+        if (issue.title && !ctls.title && ctls.text) {
+          issue.text = [issue.title, issue.text].filter(Boolean).join('\n\n');
+          delete issue.title;
+        }
+        // The type as the page's select words it.
+        if (issue.type && ctls.type?.tagName === 'SELECT') {
+          const t = tbsIssueType(ctls.type, issue.type);
+          if (t.note) warnings.push(`missing issue ${i + 1}: ${t.note}`);
+          issue.type = t.value;
         }
         // No type picker on this form: the type is only a label, so it is left out.
         if (issue.type && !ctls.type) {

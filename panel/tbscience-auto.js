@@ -45,6 +45,9 @@ const TBA_DEFAULTS = {
 
 const TBA_TASK_DIR = 'task';
 const TBA_SEVERITIES = ['High', 'Medium', 'Low'];
+// A missing issue's Type, as the page's select offers it once "+ Add issue"
+// is pressed.
+const TBA_ISSUE_TYPES = ['correct work fails', 'shortcut passes', 'other'];
 const TBA_GATE_PASSES = 3; // the writer's draft and two corrections
 
 let tbaRun = null;     // { tabId, abort, log, kept, visited, indexUrl } while it runs
@@ -481,7 +484,10 @@ function tbaReviewTools(c) {
             type: 'object',
             properties: {
               description_facts: { type: 'string' },
-              type: { type: 'string', description: 'The kind of problem, as the guideline would name it.' },
+              type: {
+                type: 'string', enum: TBA_ISSUE_TYPES,
+                description: 'The page\'s Type: "correct work fails" when a correct solution would fail the tests (the grader is too strict, wrong, or the instruction asks for something else); "shortcut passes" when a wrong, partial or cheating solution would pass (the grader is too weak or can be gamed); "other" for anything else.'
+              },
               severity: { type: 'string', enum: TBA_SEVERITIES },
               evidence: { type: 'string', description: 'File and lines.' }
             },
@@ -608,6 +614,8 @@ function tbaCheckReview(r, c) {
   const m = r.missing || {};
   if (m.nothing_missing && (m.issues || []).length) return 'missing: either nothing_missing or issues, not both';
   if (!m.nothing_missing && !(m.issues || []).length) return 'missing: list the issues, or set nothing_missing';
+  const badType = (m.issues || []).findIndex((x) => !TBA_ISSUE_TYPES.includes(x.type));
+  if (badType >= 0) return `missing issue ${badType + 1}: type must be one of ${TBA_ISSUE_TYPES.map((t) => `"${t}"`).join(', ')}`;
   if (c.fix && !r.fix) return 'the page has a Recommended fix; give its verdict';
   return null;
 }
@@ -723,8 +731,11 @@ const TBA_WRITE_TOOL = {
             type: 'array',
             items: {
               type: 'object',
-              properties: { title: { type: 'string' }, description: { type: 'string' }, evidence: { type: 'string' } },
-              required: ['title', 'description', 'evidence']
+              properties: {
+                description: { type: 'string', description: 'The whole problem, standing on its own: the form has no title box.' },
+                evidence: { type: 'string', description: 'Files and lines only.' }
+              },
+              required: ['description', 'evidence']
             }
           },
           comment: { type: 'string', description: 'With nothing missing: the rationale for that. Otherwise a short comment, or empty.' }
@@ -778,7 +789,6 @@ function tbaPasteFields(w) {
     out.push(['fix rationale', w.fix.rationale]);
   }
   (w.missing?.issues || []).forEach((m, i) => {
-    out.push([`missing issue ${i + 1} title`, m.title]);
     out.push([`missing issue ${i + 1} description`, m.description]);
     out.push([`missing issue ${i + 1} evidence`, m.evidence]);
   });
@@ -907,7 +917,7 @@ function tbaAnswers(data, review, w) {
     : {
       issues: (m.issues || []).map((x, i) => {
         const t = w.missing?.issues?.[i] || {};
-        return { title: t.title, text: t.description, type: x.type, severity: x.severity, evidence: t.evidence };
+        return { text: t.description, type: x.type, severity: x.severity, evidence: t.evidence };
       }),
       nothing_missing: false
     };
@@ -962,7 +972,7 @@ function tbaReviewMd(data, review, w) {
   } else {
     (m.issues || []).forEach((x, i) => {
       const t = w.missing?.issues?.[i] || {};
-      out.push(`### Missing issue ${i + 1}`, '', '#### Title', t.title || '', '', '#### Description', t.description || '', '',
+      out.push(`### Missing issue ${i + 1}`, '', '#### Description', t.description || '', '',
         '#### Type', x.type, '', '#### Severity', x.severity, '', '#### Evidence', t.evidence || '', '');
     });
   }
