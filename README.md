@@ -1660,9 +1660,13 @@ the findings are written in the page's order. `"text"` is a string (blank
 lines split paragraphs) or a list; more paragraphs than the finding has go
 into its last one. The verdict takes the option's wording loosely (`"not
 real"`, `"can't judge"`, `"duplicate"`). A missing issue is
-`{ "title", "text", "type", "severity", "evidence" }`, or a sentence or two
-whose first sentence becomes the title. Evidence with no box of its own goes
-after the text, and a type with no field is left out with a warning; more issues than the page has presses **+ Add issue**, and
+`{ "text", "type", "severity", "evidence" }`, as the page's form has them: a
+description box, a **Type…** select, a severity select and an evidence box.
+`"type"` is one of the select's options, `"correct work fails"`, `"shortcut
+passes"` or `"other"`; other words are taken by what they mean (a weak grader
+is a shortcut that passes, a valid solution rejected is correct work that
+fails), else as `"other"`, with a warning. A `"title"` goes at the top of the
+description, since the form has no title box; more issues than the page has presses **+ Add issue**, and
 more bullets than the fix has presses **+ Add a bullet**.
 
 The title, text and bullets are contenteditable, so they are written through
