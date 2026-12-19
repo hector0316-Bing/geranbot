@@ -1897,8 +1897,13 @@ reviews. The `TB_` settings in [.env.example](.env.example) apply here too.
 On "Your tasks", only a task whose status says **submitted** is finished.
 Any other status (not started, in progress, done…) is opened, and whatever
 the task still lacks is done, since a task can come back to revise. On a
-task page, "done" in the status counts as finished only when there is no
-**Mark task done** left to press.
+task page, what is still open outweighs the status: a task whose status
+says "submitted" or "done" is not finished while **Mark task done** can
+still be pressed, or while "Review our findings" has a finding left to
+answer (by its "0 of 3 reviewed" count, a finding's "not started" chip, or
+the card itself). A task its page calls finished while the list still says
+"in progress" is opened once more, and a list with nothing left names the
+open tasks already handled in this run.
 
 A run picks up wherever the page stands: a task with step 2 already
 submitted goes straight to step 3. It is reviewed against the submitted

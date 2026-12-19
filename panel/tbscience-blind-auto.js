@@ -276,11 +276,12 @@ async function tbbaReachTask(cfg, loop) {
       const fresh = !tbbaRun.visited.has(key) || tbbaRun.kept.has(key);
       if (s.stage !== 'done' && fresh) return s;
       if (!loop) {
-        if (s.stage === 'done') throw new Error(`${s.task || 'This task'} is already submitted — nothing to review.`);
+        if (s.stage === 'done') throw new Error(`${s.task || 'This task'} is already submitted${s.status ? ` (status: ${s.status})` : ''}, with nothing left open on the page — nothing to review.`);
         throw new Error(`${s.task || 'This task'} was reviewed in this run already.`);
       }
       tbbaRun.visited.add(key);
-      await tbbaToList(`${s.task || 'This task'} is ${s.stage === 'done' ? 'submitted' : 'done for this run'}; back to "Your tasks"…`);
+      if (s.stage === 'done') tbbaRun.doneSeen.add(key);
+      await tbbaToList(`${s.task || 'This task'} is ${s.stage === 'done' ? `submitted${s.status ? ` (status: ${s.status})` : ''}` : 'done for this run'}; back to "Your tasks"…`);
       continue;
     }
 
@@ -288,12 +289,25 @@ async function tbbaReachTask(cfg, loop) {
 
     tbbaRun.indexUrl = s.url;
     const { links } = await tbbaCommand('taskLinks');
+    const named = (l, k) => {
+      const name = k.split('/').pop();
+      return name && (l.text.includes(name) || l.context.includes(name));
+    };
+    // A task its page called submitted, while the list still has it open
+    // (in progress), gets one more look: the list is what decides.
+    const recheck = (l) => Array.from(tbbaRun.doneSeen).find((k) => named(l, k) && !tbbaRun.rechecked.has(k));
     const seen = (l) => tbbaRun.tried.has(l.text)
-      || Array.from(tbbaRun.visited).some((k) => {
-        const name = k.split('/').pop();
-        return name && (l.text.includes(name) || l.context.includes(name));
-      });
-    const next = links.find((l) => !seen(l) && !tbbaLooksFinished(`${l.status || ''} ${l.context} ${l.text}`));
+      || Array.from(tbbaRun.visited).some((k) => named(l, k) && !recheck(l));
+    const open = links.filter((l) => !tbbaLooksFinished(`${l.status || ''} ${l.context} ${l.text}`));
+    const next = open.find((l) => !seen(l));
+    if (next) {
+      const k = recheck(next);
+      if (k) {
+        tbbaRun.rechecked.add(k);
+        tbbaRun.visited.delete(k);
+        tbbaLog(`"${k.split('/').pop()}" read as submitted on its page, but the list says ${next.status || 'it is still open'}; looking at it again.`);
+      }
+    }
     if (next) {
       empty = 0;
       tbbaRun.tried.add(next.text);
@@ -324,7 +338,9 @@ async function tbbaReachTask(cfg, loop) {
     }
     empty++;
     const mins = empty <= 1 ? 1 : every;
-    tbbaLog(`No task left to review or revise on "${s.title || s.url}" (${links.length} link${links.length === 1 ? '' : 's'} read). `
+    const passed = open.map((l) => (l.text.split(' ')[0] || '')).filter(Boolean);
+    tbbaLog(`No task left to review or revise on "${s.title || s.url}" (${links.length} row${links.length === 1 ? '' : 's'} read`
+      + `${passed.length ? `; not submitted but already handled this run: ${passed.join(', ')}` : ''}). `
       + `Looking again in ${mins} min, at ${new Date(Date.now() + mins * 60000).toTimeString().slice(0, 5)}.`);
     await tbbaSleep(mins * 60000);
     tbbaRun.tried.clear();
@@ -1521,7 +1537,7 @@ async function tbbaStart() {
   if (!(await tbbaAllowed(true))) return setStatus('The workspace folder needs leave to be written to.', 'err');
 
   const loop = $('tbbAutoLoop').checked;
-  tbbaRun = { tabId: sessionTabId, abort: new AbortController(), log: [], kept: new Map(), visited: new Set(), tried: new Set(), indexUrl: null, files: [] };
+  tbbaRun = { tabId: sessionTabId, abort: new AbortController(), log: [], kept: new Map(), visited: new Set(), doneSeen: new Set(), rechecked: new Set(), tried: new Set(), indexUrl: null, files: [] };
   tbbaSetRunning(true);
   let finished = 0;
   try {

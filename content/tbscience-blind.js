@@ -510,21 +510,34 @@ function tbbMarkBtn() {
   return Array.from(scope.querySelectorAll('button')).find((b) => /mark (task|it|this)?\s*(as )?done|task (is )?done|mark complete/i.test(buttonText(b))) || null;
 }
 
-// Finished means submitted. A task whose status says "done" can still be
-// open to revise: while it offers Mark task done, or a step is left
-// unanswered, it is not finished.
+// Step 3 still has findings to answer: by its own count ("0 of 3
+// reviewed"), by a finding's status chip, or by a card read unanswered.
+function tbbStep3Left() {
+  if (!tbbStep3Open()) return false;
+  const sec = tbbStep(3);
+  const count = blockText(sec).match(/\b(\d+)\s+of\s+(\d+)\s+reviewed\b/i);
+  if (count && Number(count[1]) < Number(count[2])) return true;
+  const chips = Array.from(sec.querySelectorAll('.chip, [class*="chip"], [class*="ast-"]')).map((c) => oneLine(c.textContent).toLowerCase());
+  if (chips.some((t) => /^(not started|in progress|unanswered|to do|todo)$/.test(t))) return true;
+  const quick = tbbReadQuick();
+  if (quick && !quick.answer) return true;
+  return tbbCards().some((c, i) => !tbbReadCard(c, i).answered);
+}
+
+// Finished means submitted, and nothing left open. The task's status chip
+// may say "submitted" once the blind review is sent, while "Review our
+// findings" is still to answer: what is still open on the page - a Mark task
+// done button that takes a click, a finding left unanswered - outweighs the
+// chip.
 function tbbIsDone() {
   const h = tbbHead();
   const said = `${h.statusKey || ''} ${h.status || ''}`.toLowerCase();
   if (/not.?submitted|unsubmitted|not.?started|in.?progress|progress|todo|to.?do|revis|returned|reopen/.test(said)) return false;
-  if (/\bsubmitted\b/.test(said)) return true;
   const btn = tbbMarkBtn();
   const offered = !!btn && !btn.disabled && /mark/i.test(buttonText(btn));
-  if (/\b(done|complete|completed|finished)\b/.test(said)) {
-    if (offered || !tbbLocked()) return false;
-    const quick = tbbReadQuick();
-    return !(quick && !quick.answer) && tbbCards().every((c, i) => tbbReadCard(c, i).answered);
-  }
+  if (offered || tbbStep3Left()) return false;
+  if (/\bsubmitted\b/.test(said)) return true;
+  if (/\b(done|complete|completed|finished)\b/.test(said)) return tbbLocked();
   const s4 = tbbStep(4);
   return !!s4 && !btn && /marked (as )?done|task (is )?done|completed/i.test(blockText(s4));
 }
@@ -1212,6 +1225,8 @@ function tbbState() {
   const unrated = axes.filter((a) => !a.rating || !a.rationale).map((a) => a.label || a.key);
   const unanswered = cards.filter((c) => !c.answered).map((c) => `Finding ${c.n}`);
   if (quick && !quick.answer) unanswered.unshift('Quick check');
+  // The page's own count ("0 of 3 reviewed") when the cards read answered.
+  if (open3 && !unanswered.length && tbbStep3Left()) unanswered.push('Findings the page counts as not reviewed');
   const mark = tbb ? tbbMarkBtn() : null;
   let stage = null;
   if (tbb) {
