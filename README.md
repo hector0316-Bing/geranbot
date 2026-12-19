@@ -1791,13 +1791,23 @@ Science. Its code is in [content/tbscience-blind.js](content/tbscience-blind.js)
 | 4. Done | the time it took, feedback, and **Mark task done** |
 
 **Never seen, and so guessed** (the only sample is a task not started): the
-whole of step 3, the fields of an added issue, how a submitted step 2 and a
-done task look, the Mark task done button, any "are you sure?" the page asks,
-and the "Your tasks" list. Step 3's questions are told apart by the answers
+fields of an added issue, how a submitted step 2 and a done task look, the
+Mark task done button, any "are you sure?" the page asks, and the markup of
+the "Your tasks" list. Step 3 is known from screenshots only: each finding is
+a card ("Finding 1 of 3") with the claim (What happens, Why it matters), Our
+wording (Title, What happens, What should happen, Fix summary, often the last
+two empty) and the questions. Its questions are told apart by the answers
 they offer, which the guideline's Table 2 fixes, and a card is the largest
 block holding one severity question. If step 3 opens and no card is
 recognised, the catch puts the step's text in the Content block so the reader
 can be fixed, and the auto review stops.
+
+On "Your tasks", a task's row is found by its status chip (`chip ast
+ast-<status>`, as on the task page), and opened by clicking, in turn, its
+link or button, then what inside it reacts to a pointer, deepest first, then
+the task's name, until the page changes; a click on the row itself misses a
+handler on its name. A row that does not open is passed over for now, or
+reached through its link if it has one.
 
 ### What a catch takes
 

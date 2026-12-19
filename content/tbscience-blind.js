@@ -434,7 +434,7 @@ function tbbReadCard(card, i) {
   const out = {
     n: i + 1,
     id: tbbCardId(card, i),
-    title: oneLine(card.querySelector('summary, h3, h4, .atitle, b')?.textContent).slice(0, 300) || null,
+    title: null,
     text: tbbCardText(card),
     real: pick('real'),
     severity: pick('severity'),
@@ -448,6 +448,9 @@ function tbbReadCard(card, i) {
     asks: Object.fromEntries(Object.entries(roles).map(([r, g]) => [r, g.options.map((o) => o.text || o.value)]))
   };
   if (out.fix_valid === undefined) delete out.fix_valid;
+  // The card's title: its Title field, else its heading.
+  out.title = oneLine(out.wording.title || '').slice(0, 300)
+    || oneLine(card.querySelector('.atitle, h3, h4, summary b, summary, b')?.textContent).slice(0, 300) || null;
   out.answered = !!(out.real && out.severity && (!roles.fix_valid || out.fix_valid) && out.rationale);
   return out;
 }
@@ -1250,11 +1253,29 @@ async function tbbZipBytes() {
 }
 
 // Everything on an index page that could open a task, in a fixed order so
-// openTask can find the same one again: links, buttons, and rows that show a
-// pointer. Never seen; the panel chooses by what each one and its row say.
+// openTask can find the same one again. "Your tasks" draws each task's
+// status as a chip (chip ast ast-<status>), as the task page does: a row is
+// the largest block around one chip that holds no other. Without chips:
+// links, buttons, and rows that show a pointer.
 const TBB_CHROME = /feedback|sign(ed)? (in|out)|log ?(in|out)|guideline|help|download|your tasks|expert annotation|send|reset/i;
+const TBB_CHIP = '.chip.ast, .ast[class*="ast-"]';
+
+function tbbListRows() {
+  if (isTbbPage()) return [];
+  const root = document.querySelector('.wrap, main') || document.body;
+  const chips = Array.from(root.querySelectorAll(TBB_CHIP)).filter((c) => !c.closest('.topbar, .afbpanel'));
+  const rows = [];
+  for (const chip of chips) {
+    let row = chip;
+    while (row.parentElement && row.parentElement !== root && row.parentElement.querySelectorAll(TBB_CHIP).length === 1) row = row.parentElement;
+    if (!rows.includes(row)) rows.push(row);
+  }
+  return rows;
+}
 
 function tbbOpeners() {
+  const rows = tbbListRows();
+  if (rows.length) return rows;
   const here = location.href.split('#')[0];
   const seen = new Set();
   const out = [];
@@ -1284,27 +1305,65 @@ function tbbOpeners() {
   return out;
 }
 
+// What an opener says, as drawn: a row's parts apart, not run together.
+const tbbOpenerText = (el) => oneLine(el.innerText || el.textContent).slice(0, 200);
+
 function tbbTaskLinks() {
+  const rows = tbbListRows().length > 0;
   const links = tbbOpeners().map((el, index) => {
-    const row = el.closest('li, tr, .card, [class*="task"], [class*="row"]') || el.parentElement;
+    const row = rows ? el : el.closest('li, tr, .card, [class*="task"], [class*="row"]') || el.parentElement;
+    const chip = rows ? el.querySelector(TBB_CHIP) : null;
     return {
       index,
-      text: oneLine(el.textContent).slice(0, 200),
-      href: el.matches('a[href]') ? el.href : null,
-      context: oneLine(row?.textContent).slice(0, 300)
+      text: tbbOpenerText(el),
+      href: el.matches('a[href]') ? el.href : el.querySelector?.('a[href]')?.href || null,
+      status: chip ? oneLine(chip.textContent) : null,
+      context: oneLine(row?.innerText || row?.textContent).slice(0, 300)
     };
   });
-  return { url: location.href, tbb: isTbbPage(), links };
+  return { url: location.href, tbb: isTbbPage(), rows, links };
+}
+
+// What in a row may open it, the likeliest first: its own link or button,
+// then what its handler may sit on (a pointer, an onclick, the task's name),
+// deepest first, then the row itself. A click lands on what is clicked and
+// bubbles up, never down, so a click on the row misses a handler on its
+// title.
+function tbbClickTargets(row) {
+  const out = [];
+  const add = (el) => { if (el && !out.includes(el) && !el.disabled && !TBB_CHROME.test(oneLine(el.textContent))) out.push(el); };
+  for (const el of row.querySelectorAll('a[href], button, [role="button"], [role="link"], [onclick], [tabindex]')) add(el);
+  const pointer = Array.from(row.querySelectorAll('*')).filter((el) => getComputedStyle(el).cursor === 'pointer');
+  for (const el of pointer.reverse()) add(el);
+  for (const el of row.querySelectorAll('h1, h2, h3, h4, b, strong, .ah2, [class*="name"], [class*="title"]')) add(el);
+  add(row);
+  return out.slice(0, 8);
+}
+
+function tbbFire(el) {
+  const r = el.getBoundingClientRect();
+  const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+  el.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'mouse', isPrimary: true }));
+  el.dispatchEvent(new MouseEvent('mousedown', at));
+  el.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'mouse', isPrimary: true }));
+  el.dispatchEvent(new MouseEvent('mouseup', at));
+  el.click();
 }
 
 async function tbbOpenTask({ index, text }) {
   const el = tbbOpeners()[index];
   if (!el) throw new Error(`No task link ${index} on this page any more.`);
-  if (text && oneLine(el.textContent).slice(0, 200) !== text) throw new Error('The task list changed; read it again.');
-  el.scrollIntoView({ block: 'center' });
-  await wait(600);
-  el.click();
-  return { clicked: true };
+  if (text && tbbOpenerText(el) !== text) throw new Error('The task list changed; read it again.');
+  const before = location.href;
+  const moved = () => isTbbPage() || location.href !== before;
+  const targets = tbbListRows().length ? tbbClickTargets(el) : [el];
+  for (const [i, t] of targets.entries()) {
+    t.scrollIntoView({ block: 'center' });
+    await wait(i ? 300 : 600);
+    tbbFire(t);
+    if (await until(moved, { timeout: 2500, step: 150 })) return { clicked: true, opened: true, tries: i + 1 };
+  }
+  return { clicked: true, opened: false, tries: targets.length, why: `nothing in the row opened the task (${targets.length} place${targets.length === 1 ? '' : 's'} clicked)` };
 }
 
 async function tbbBack() {

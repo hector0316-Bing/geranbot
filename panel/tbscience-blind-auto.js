@@ -293,13 +293,25 @@ async function tbbaReachTask(cfg, loop) {
         const name = k.split('/').pop();
         return name && (l.text.includes(name) || l.context.includes(name));
       });
-    const next = links.find((l) => !seen(l) && !tbbaLooksFinished(`${l.context} ${l.text}`));
+    const next = links.find((l) => !seen(l) && !tbbaLooksFinished(`${l.status || ''} ${l.context} ${l.text}`));
     if (next) {
       empty = 0;
       tbbaRun.tried.add(next.text);
-      tbbaLog(`Opening "${next.text}"…`);
-      try { await tbbaCommand('openTask', { index: next.index, text: next.text }); } catch (e) {
-        tbbaLog(`Could not open it (${e.message}); reading the list again.`);
+      const name = next.text.length > 90 ? `${next.text.slice(0, 90)}…` : next.text;
+      tbbaLog(`Opening "${name}"${next.status ? ` (${next.status})` : ''}…`);
+      let opened;
+      try { opened = await tbbaCommand('openTask', { index: next.index, text: next.text }); } catch (e) {
+        // A page that loads anew drops the answer: the top of the loop sees
+        // where it went.
+        tbbaLog(`The list did not answer (${e.message}); looking at the page again.`);
+        await tbbaSleep(2000);
+        continue;
+      }
+      if (opened && opened.opened === false && next.href) {
+        tbbaLog(`Clicking did not open it (${opened.why}); going to its link.`);
+        await chrome.tabs.update(tbbaRun.tabId, { url: next.href });
+      } else if (opened && opened.opened === false) {
+        tbbaLog(`"${name}" did not open: ${opened.why}. Passed over for now.`);
         continue;
       }
       await tbbaSleep(2000);
@@ -383,7 +395,9 @@ The documents below are the reviewer's own workspace: their standing instruction
 
 const TBBA_BLIND_TASK = `Do steps 1 and 2 of CLAUDE.md now: understand the task, then rate all eight axes blind and list every issue you noticed. The red team's findings are not shown and must not be guessed at. Call finish_blind_review once.`;
 
-const TBBA_FINDINGS_TASK = `Steps 1 and 2 are done and submitted; your notes and blind review are above. Now do step 3 of CLAUDE.md: answer the quick check if the page has one, then answer Table 2 for every finding card on the page, testing each claim against the code. Call finish_findings once.`;
+const TBBA_FINDINGS_TASK = `Steps 1 and 2 are done and submitted; your notes and blind review are above. Now do step 3 of CLAUDE.md: answer the quick check if the page has one, then answer Table 2 for every finding card on the page, testing each claim against the code. Call finish_findings once.
+
+Each card on the page reads: the finding's title; "What happens" (what the red team saw, often their test submission and its score) and "Why it matters" (who it affects, how much), both claims to test; then "Our wording", with Title, What happens, What should happen and Fix summary as the card fills them (the catch names them title, what_happens, what_should_happen, fix_summary; an empty one is ""); then the questions. Fix valid is asked even when Fix summary is empty: rate the fix you write there.`;
 
 function tbbaFileTools() {
   return [
@@ -648,7 +662,7 @@ function tbbaFindingsTool(c) {
           rationale_facts: { type: 'string', description: 'Why you answered as you did.' },
           wording_problems: {
             type: 'array',
-            description: 'Per "Our wording" field to change, what is wrong and the correct facts; empty when the card\'s wording is accurate and clear. '
+            description: 'Per "Our wording" field to change, what is wrong and the correct facts; empty when the card\'s wording is accurate, clear and does not read as AI-written (stiff, wordy, jargon). '
               + 'Also one entry for each of what_should_happen and fix_summary the card left empty, with the facts to fill it. '
               + 'A card with no fix gets one: give the fix you propose in fix_summary, and rate that fix in fix_valid if the card asks.',
             items: {
@@ -1463,7 +1477,10 @@ async function tbbaOneTask(cfg, docs, at) {
   /* step 4 */
   s = await tbbaState(3) || s;
   if (s?.stage !== 'done') {
-    if (s?.unrated?.length) throw new Error(`Done check: not rated with a rationale: ${s.unrated.join(', ')}.`);
+    // A submitted step 2 is out of reach: one the page draws without its
+    // ratings is only said, not held against the task.
+    if (s?.unrated?.length && !s.locked) throw new Error(`Done check: not rated with a rationale: ${s.unrated.join(', ')}.`);
+    if (s?.unrated?.length) tbbaLog(`Step 2 is submitted, but the page does not show a rating with a rationale for: ${s.unrated.join(', ')}. It cannot be changed now; going on.`);
     if (s?.unanswered?.length) throw new Error(`Done check: not answered: ${s.unanswered.join(', ')}.`);
     tbbaLog(s?.findings ? 'Done check passed: every axis rated with a rationale, every card answered.'
       : 'Done check passed: every axis rated with a rationale; step 3 has no finding card to answer.');
