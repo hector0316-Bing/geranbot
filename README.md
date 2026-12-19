@@ -1853,28 +1853,50 @@ reviews. The `TB_` settings in [.env.example](.env.example) apply here too.
    `task/<name>/files/`.
 2. **Steps 1 and 2** (Opus): the files are read through tools, and the facts
    for `notes.md` (prompt facts, check table, other valid solutions, leak
-   paths, agent reach, the two quick tests) come back with the eight ratings
-   and every issue. The findings are hidden by the page until step 2 is
-   submitted, so the rating is blind.
+   paths, the Agent reach checklist, the public repo check, the two quick
+   tests) come back with the eight ratings and every issue. The findings are
+   hidden by the page until step 2 is submitted, so the rating is blind.
+   The public repo check is the one thing fetched: public GitHub only
+   (`raw.githubusercontent.com`, and `api.github.com` for listings and repo
+   search), at most 40 fetches a pass, with a sha256 of the public file to
+   compare with the task's.
 3. **The writing** (Sonnet) of every rationale and issue, one or two
-   sentences each. The voice gate takes its sentence limit from the
-   workspace's `voice_gate.py` (20 words, an error there) and must PASS.
-   `blind_review.md` and `notes.md` are written.
+   sentences each. Each issue fills the four form fields: Type (`correct
+   work fails`, `shortcut passes` or `other`), Severity, a plain description
+   with no file or line in it, and Evidence as `file:line`, taken from the
+   review as it is. The voice gate takes its sentence limit from the
+   workspace's `voice_gate.py` (20 words, an error there) and must PASS on
+   each field and on the whole of `blind_review.md`. It and `notes.md` are
+   written.
 4. After **Fill each step after** (by default a random 60 to 70 minutes,
    since the page gives each step 60 to 90 minutes of work), step 2 is
-   filled, checked complete, and **Submit blind review** pressed. The same
-   wait comes again before step 3 is filled.
-5. **Step 3** (Opus, then Sonnet): the quick check and Table 2 for every
-   card, any change to Our wording, gated the same way; `findings.md` is
-   written and the page filled.
-6. **Done check**: every axis rated with a rationale and every card
+   filled, checked complete, and **Submit blind review** pressed.
+5. Step 3 may take a while to open: the page is looked at again, reloaded
+   every 90 seconds, for up to 5 minutes. If it has still not opened, the
+   task goes on to step 6 as it is.
+6. **Step 3** (Opus, then Sonnet), after the same wait as step 2: the quick
+   check and Table 2 for every card, and Our wording where it is wrong. A
+   card that left What should happen or Fix summary empty gets them filled;
+   a card with no fix gets one, rated, and noted under Please check.
+   Evidence is never "I ran it myself", as nothing is run. Gated the same
+   way; `findings.md` is written and the page filled.
+7. **Done check**: every axis rated with a rationale and every card
    answered. Step 4's time spent is set to 240 minutes, then **Mark task
    done** is pressed. A record goes into `auto_reviews/`.
 
+On "Your tasks", only a task whose status says **submitted** is finished.
+Any other status (not started, in progress, done…) is opened, and whatever
+the task still lacks is done, since a task can come back to revise. On a
+task page, "done" in the status counts as finished only when there is no
+**Mark task done** left to press.
+
 A run picks up wherever the page stands: a task with step 2 already
-submitted goes straight to step 3, reading the blind review off the page and
-`notes.md`. Failures are retried as in TB Science. Nothing is run: no grader,
-Docker or Python.
+submitted goes straight to step 3. It is reviewed against the submitted
+blind review caught off the page, with the workspace's `blind_review.md` and
+`notes.md` when they are there; step 3's facts are added to `notes.md`
+under their own heading, keeping what was there. A step 2 left in the
+waiting state is looked at once more, then goes on to step 4. Failures are
+retried as in TB Science. Nothing is run: no grader, Docker or Python.
 
 ## Notes on the page it drives
 

@@ -507,13 +507,23 @@ function tbbMarkBtn() {
   return Array.from(scope.querySelectorAll('button')).find((b) => /mark (task|it|this)?\s*(as )?done|task (is )?done|mark complete/i.test(buttonText(b))) || null;
 }
 
+// Finished means submitted. A task whose status says "done" can still be
+// open to revise: while it offers Mark task done, or a step is left
+// unanswered, it is not finished.
 function tbbIsDone() {
   const h = tbbHead();
   const said = `${h.statusKey || ''} ${h.status || ''}`.toLowerCase();
-  if (/not.?started|in.?progress|progress|todo|to.?do/.test(said)) return false;
-  if (/\b(done|complete|completed|finished|submitted)\b/.test(said)) return true;
+  if (/not.?submitted|unsubmitted|not.?started|in.?progress|progress|todo|to.?do|revis|returned|reopen/.test(said)) return false;
+  if (/\bsubmitted\b/.test(said)) return true;
+  const btn = tbbMarkBtn();
+  const offered = !!btn && !btn.disabled && /mark/i.test(buttonText(btn));
+  if (/\b(done|complete|completed|finished)\b/.test(said)) {
+    if (offered || !tbbLocked()) return false;
+    const quick = tbbReadQuick();
+    return !(quick && !quick.answer) && tbbCards().every((c, i) => tbbReadCard(c, i).answered);
+  }
   const s4 = tbbStep(4);
-  return !!s4 && !tbbMarkBtn() && /marked (as )?done|task (is )?done|completed/i.test(blockText(s4));
+  return !!s4 && !btn && /marked (as )?done|task (is )?done|completed/i.test(blockText(s4));
 }
 
 function tbbReadDone() {
