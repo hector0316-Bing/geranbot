@@ -159,7 +159,7 @@ function tbsApplyStatus(result) {
 
   if (result.ranInBackground) msg += '\nPart of this ran while the tab was behind, which Chrome slows down.';
   for (const w of result.warnings) msg += `\n${w}`;
-  if (result.unknownKeys.length) msg += `\nNot a TB Science field: ${result.unknownKeys.join(', ')}`;
+  if (result.unknownKeys.length) msg += `\nNot a TB-Science_final_review field: ${result.unknownKeys.join(', ')}`;
   if (result.skippedFields.length) msg += `\nNo field for: ${result.skippedFields.join(', ')}`;
   if (result.refused.length) msg += `\nWould not take: ${result.refused.join('\n')}`;
   if (result.truncated.length) msg += `\nCut to the field limit: ${result.truncated.join(', ')}`;
@@ -172,7 +172,7 @@ function tbsApplyStatus(result) {
 
 function tbsBadge(res) {
   const t = res.tbscience;
-  if (!t) return 'no TB Science review found';
+  if (!t) return 'no TB-Science_final_review review found';
   return `${t.task || 'task'} · ${t.done} of ${t.findings} checked`;
 }
 
@@ -201,7 +201,7 @@ missing issue is { "title", "text", "severity" } or a sentence or
 two. Anything left out or null is left alone on the page.`;
 
 PROJECTS.tbscience = {
-  name: 'TB Science',
+  name: 'TB-Science_final_review',
   catch: 'Catch task',
   toInput: 'Send answers to input',
   copied: 'Answers copied into the input box.',

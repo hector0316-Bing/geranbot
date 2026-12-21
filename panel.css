@@ -630,6 +630,27 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
 #tbAuto .check input, #tbbAuto .check input { margin-top: 2px; flex: none; }
 .auto-start { width: 100%; }
 
+/* "Custom…" wait: from - to, in minutes. */
+.auto-custom {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: -2px 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.auto-custom[hidden] { display: none; }
+.auto-custom input {
+  width: 64px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
 /* A run in progress: a spinner, what it is doing, and for how long - or,
    while it waits, when the wait ends. Once it ends: how it ended. */
 .auto-run {
@@ -695,6 +716,25 @@ button.tab[aria-selected="true"].auto-running::after { background: var(--accent-
   .auto-spin { animation-duration: 3s; }
   .tab.auto-running::after { animation: none; }
 }
+
+/* TB-Science_final_review's and TB-Science_blind_review's run strip and log
+   stay in sight: pinned to the foot of the Auto review tab while its settings
+   scroll by, so what the run is doing never scrolls away. */
+.auto-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -10px -10px;
+  padding: 0 10px 10px;
+  background: var(--field);
+  border-radius: 0 0 8px 8px;
+}
+
+.auto-dock:has(> :not([hidden])) {
+  box-shadow: 0 -6px 8px -6px color-mix(in srgb, var(--fg) 18%, transparent);
+}
+
+.auto-dock .auto-log { max-height: min(calc(100vh - 360px), 38vh); }
 
 /* The log has the tab to itself, so it takes most of its height. */
 .auto-log {

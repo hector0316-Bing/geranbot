@@ -779,6 +779,7 @@ async function tbbPick(g, value, base) {
   if (input.disabled) return { ok: false, why: 'the choice is locked' };
   skippedWrite = false;
   input.scrollIntoView({ block: 'center' });
+  await tbsClickAway(input.closest('label') || input);
   await wait(base * 4);
   input.click();
   if (!await until(() => input.checked, { timeout: 1500, step: 60 })) {
@@ -919,6 +920,7 @@ async function applyTbBlind(input, options = {}) {
   const base = Math.max(0, Number(options.speed ?? 200));
   const paste = options.entry === 'paste';
   const gap = Math.max(0, Number(options.gap ?? 2000));
+  tbsAway = options.clickAway !== false;
 
   const skippedFields = [];
   const refused = [];

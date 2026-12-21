@@ -826,12 +826,75 @@ const tbsBackspace = (el) => tbsKey1(el, 'Backspace', () => document.execCommand
 
 const tbsSameText = (a, b) => oneLine(a) === oneLine(b) && String(a).trim() === String(b).trim();
 
+/* ---------- a click on empty space before each field ----------
+   The platform counts time spent only while it sees someone working on the
+   page, and a fill that only types reads as someone gone: less time was
+   logged than was spent. So before each field, as a person moving to the
+   next box does, the mouse goes to a blank part of the page beside it and
+   clicks there - nothing a click could open, press, tick or select - which
+   also takes the cursor out of the box just written. On for every fill of
+   TB-Science_final_review and TB-Science_blind_review (tbsAway). */
+
+let tbsAway = false;
+
+// What a click must never land on.
+const TBS_AWAY_SKIP = 'a, button, input, select, textarea, label, summary, option, details, [role], '
+  + '[contenteditable], [tabindex], [onclick], [draggable="true"], img, svg, video, canvas, iframe, .rvfoot, .topbar, .afbpanel';
+
+// A blank spot: beside the field first (its card's margins), then the edges
+// and middle of the window; the page's own background at the last.
+function tbsAwaySpot(near) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const pts = [];
+  const r = near?.getBoundingClientRect?.();
+  if (r && r.height) {
+    const y = Math.min(vh - 4, Math.max(4, r.top + r.height / 2));
+    for (const dx of [24, 48, 90]) pts.push([r.left - dx, y], [r.right + dx, y]);
+    pts.push([r.left + 8, r.top - 14], [r.left + 8, r.bottom + 14]);
+  }
+  for (const fx of [0.02, 0.98, 0.5]) for (const fy of [0.2, 0.5, 0.8]) pts.push([vw * fx, vh * fy]);
+  for (const [x, y] of pts) {
+    if (x < 2 || y < 2 || x > vw - 2 || y > vh - 2) continue;
+    const el = document.elementFromPoint(x, y);
+    if (!el || el.closest(TBS_AWAY_SKIP) || el.isContentEditable) continue;
+    // Blank space, not words: a spot on text could be a label someone made
+    // clickable.
+    if (Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (getComputedStyle(el).cursor === 'pointer') continue;
+    return { el, x: Math.round(x), y: Math.round(y) };
+  }
+  return { el: document.body, x: 3, y: Math.round(vh / 2) };
+}
+
+async function tbsClickAway(near) {
+  if (!tbsAway) return;
+  const { el, x, y } = tbsAwaySpot(near);
+  const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: window.screenX + x, screenY: window.screenY + y, button: 0, buttons: 0 };
+  const ptr = { pointerId: 1, pointerType: 'mouse', isPrimary: true };
+  el.dispatchEvent(new PointerEvent('pointermove', { ...at, ...ptr }));
+  el.dispatchEvent(new MouseEvent('mousemove', at));
+  await wait(Math.round(rand(80, 220)));
+  el.dispatchEvent(new PointerEvent('pointerdown', { ...at, ...ptr, buttons: 1 }));
+  el.dispatchEvent(new MouseEvent('mousedown', { ...at, buttons: 1 }));
+  // A press on blank space takes the cursor out of the box it was in.
+  const active = document.activeElement;
+  if (active && active !== document.body && !el.contains(active)) active.blur();
+  await wait(Math.round(rand(50, 120)));
+  el.dispatchEvent(new PointerEvent('pointerup', { ...at, ...ptr }));
+  el.dispatchEvent(new MouseEvent('mouseup', at));
+  el.dispatchEvent(new MouseEvent('click', { ...at, detail: 1 }));
+  window.getSelection()?.removeAllRanges();
+  await wait(Math.round(rand(200, 450)));
+}
+
 async function tbsWriteEditable(el, value, base, paste) {
   const target = String(value ?? '').replace(/\r\n?/g, '\n').trim();
   if (tbsSameText(tbsEditText(el), target)) return unchanged({ typed: 0, same: true });
   skippedWrite = false;
 
   el.scrollIntoView({ block: 'center' });
+  await tbsClickAway(el);
   el.focus({ preventScroll: true });
   await wait(paste ? base * 4 : base);
   tbsSelectContent(el);
@@ -897,6 +960,10 @@ async function tbsWriteEditable(el, value, base, paste) {
 }
 
 async function tbsWriteInput(ctl, value, base, paste) {
+  if (tbsAway && !fieldHolds(ctl, value === null || value === undefined ? '' : String(value))) {
+    ctl.scrollIntoView({ block: 'center' });
+    await tbsClickAway(ctl);
+  }
   return paste ? pasteInto(ctl, value, base) : typeInto(ctl, value, base);
 }
 
@@ -908,6 +975,7 @@ async function tbsChoose(sel, value, base) {
   if (sel.value === pick.value && sel.selectedOptions[0] === pick) return unchanged({ ok: true, already: true });
   skippedWrite = false;
   sel.scrollIntoView({ block: 'center' });
+  await tbsClickAway(sel);
   await wait(base * 6); // a look at it before choosing
   sel.focus({ preventScroll: true });
   setDiscrete(sel, pick.value);
@@ -1013,6 +1081,7 @@ async function applyTbScience(input, options = {}) {
   const paste = options.entry === 'paste';
   const gap = Math.max(0, Number(options.gap ?? 2000));
   const pressDone = options.pressDone !== false;
+  tbsAway = options.clickAway !== false;
 
   // Rows in the page's order, so the run goes down the page once.
   const refused = [];

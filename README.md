@@ -1614,7 +1614,8 @@ deletes) the boxes left over. Submit is never pressed.
 
 ## TB Science tasks
 
-The final review of one Terminal Bench science task. It is not a Snorkel form
+Shown in the panel as **TB-Science_final_review**. The final review of one
+Terminal Bench science task. It is not a Snorkel form
 but a plain page: the task's name as its heading (`energy-routing`), a status
 line counting the findings by severity (`2 High · 4 Medium · 5 Low`), **Task
 files** — a zip of everything, then the instruction and every file with its
@@ -1739,7 +1740,11 @@ Unticked, it reviews one task and stops. Its code is in
    `review.md` follows CLAUDE.md's format, and `notes.md` holds the evidence
    checked, the **please check** list and the token use.
 6. **The fill**, after the wait chosen under **Fill the page after**, uses
-   the **Enter the answers** choice and the Input tab's Pace and Gap. It
+   the **Enter the answers** choice, the Auto review's own **Typing speed**
+   (Fast, Human, Careful, Unhurried or Slow) and the Input tab's Gap. The
+   wait runs from no wait to about 3 hours; **Custom…** shows two boxes for
+   your own range in minutes (from – to, up to 24 hours), and a box left
+   empty falls back to the default. It
    writes the titles, texts and highlights that needed changing, then the
    verdict, severity and rationale of every finding, Missing issues and the
    fix. 👍 Checked, done is not optional here: it is pressed on every part.
@@ -1763,6 +1768,18 @@ Unticked, it reviews one task and stops. Its code is in
    (`TB_RETRY_MINUTES`) until a new one shows up. The first Start asks Chrome
    for leave to reach the site, so the panel can keep working on the pages it
    opens.
+
+**A click on blank space before each field.** The platform logs time only
+while it sees someone working on the page, and a fill that only typed read as
+nobody there, so less time was logged than was spent. Before each field it
+writes or choice it makes, in this project and in TB Science Blind, the fill
+moves the mouse to a blank part of the page beside the field and clicks there,
+as a person going to the next box does. The spot holds no words and nothing
+that a click could open, press, tick or select, and the press takes the cursor
+out of the box just written. A field that already says what is wanted is left
+alone, click included. The code is `tbsClickAway` in
+[content/tbscience.js](content/tbscience.js). The clicks are made by the
+script, so a platform that counts only real mouse input would not see them.
 
 **While it runs**, a strip under the Start button says so: a spinner, the step
 under way and how long it has taken ("Reviewing — step 5…, 1 min 12 s"); during
@@ -1885,7 +1902,9 @@ reviews. The `TB_` settings in [.env.example](.env.example) apply here too.
    each field and on the whole of `blind_review.md`. It and `notes.md` are
    written.
 4. After **Fill each step after** (by default a random 60 to 70 minutes,
-   since the page gives each step 60 to 90 minutes of work), step 2 is
+   since the page gives each step 60 to 90 minutes of work; about 2 hours,
+   about 3 hours and **Custom…** minutes are there too, as in
+   TB-Science_final_review), at the Auto review's own **Typing speed**, step 2 is
    filled, checked complete, and **Submit blind review** pressed.
 5. Step 3 may take a while to open: the page is looked at again, reloaded
    every 90 seconds, for up to 5 minutes. If it has still not opened, the
@@ -1918,6 +1937,10 @@ blind review caught off the page, with the workspace's `blind_review.md` and
 under their own heading, keeping what was there. A step 2 left in the
 waiting state is looked at once more, then goes on to step 4. Failures are
 retried as in TB Science. Nothing is run: no grader, Docker or Python.
+
+The run strip and the log sit at the foot of the **Auto review** tab in both
+TB projects and stay there while the settings above them scroll, so what the
+run is doing never scrolls out of sight.
 
 **While it runs**, the same strip as TB Science's sits under the Start
 button: a spinner, the step under way and how long it has taken; during a

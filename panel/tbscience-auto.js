@@ -327,7 +327,7 @@ async function tbaCommand(name, args = {}) {
 }
 
 function tbaTabGone() {
-  const e = new Error('The TB Science tab was closed.');
+  const e = new Error('The TB-Science_final_review tab was closed.');
   e.tabGone = true;
   return e;
 }
@@ -428,7 +428,7 @@ async function tbaReachTask(cfg, loop) {
     await tbaTab();
     const s = await tbaState();
     if (!s) {
-      if (!loop) throw new Error('The page does not answer. Open a TB Science task page and press Start again.');
+      if (!loop) throw new Error('The page does not answer. Open a TB-Science_final_review task page and press Start again.');
       tbaLog(`The page does not answer; looking again in 1 min.`);
       await tbaSleep(60000);
       continue;
@@ -449,7 +449,7 @@ async function tbaReachTask(cfg, loop) {
       continue;
     }
 
-    if (!loop) throw new Error('This is not a TB Science task page. Open one, or tick "Go on to the next task" and start from "All tasks".');
+    if (!loop) throw new Error('This is not a TB-Science_final_review task page. Open one, or tick "Go on to the next task" and start from "All tasks".');
 
     // The index, or some other page of the site.
     tbaRun.indexUrl = tbaRun.indexUrl || s.url;
@@ -1136,13 +1136,33 @@ function tbaNotesMd(cfg, data, review, written, holds, fromZip, usage) {
 
 /* ---------- one task ---------- */
 
+// The wait before a fill, in seconds [lo, hi]: the list's range, or with
+// "Custom…" the from - to minutes typed beside it (shared with TB Science
+// Blind, whose ids start tbb). Custom boxes left empty or wrong fall back.
+function tbaFillRange(prefix, fallback) {
+  const v = $(`${prefix}AutoFill`).value || fallback;
+  if (v !== 'custom') return v.split('-').map(Number);
+  const box = (id) => { const t = String($(`${prefix}${id}`).value ?? '').trim(); return t === '' ? NaN : Number(t); };
+  const from = box('AutoFillFrom');
+  const to = box('AutoFillTo');
+  if (!Number.isFinite(from) || from < 0) return fallback.split('-').map(Number);
+  const hi = Number.isFinite(to) && to >= from ? to : from;
+  return [Math.min(from, 1440) * 60, Math.min(hi, 1440) * 60];
+}
+
+// The custom boxes show only with "Custom…" chosen.
+function tbaShowCustom(prefix) {
+  $(`${prefix}AutoFillCustom`).hidden = $(`${prefix}AutoFill`).value !== 'custom';
+}
+
+// The pace the answers go in at: the Auto review's own Typing speed.
+const tbaSpeed = (prefix) => Number($(`${prefix}AutoSpeed`).value) || 200;
+
 async function tbaWaitBeforeFill() {
-  const [lo, hi] = ($('tbAutoFill').value || '540-660').split('-').map(Number);
+  const [lo, hi] = tbaFillRange('tb', '540-660');
   const ms = Math.round((lo + Math.random() * (Math.max(hi, lo) - lo)) * 1000);
   if (!ms) return;
-  const m = Math.floor(ms / 60000);
-  const s = Math.round((ms % 60000) / 1000);
-  tbaLog(`Review written. Waiting ${m ? `${m} min ` : ''}${s} s before filling the page, until ${new Date(Date.now() + ms).toTimeString().slice(0, 5)}.`);
+  tbaLog(`Review written. Waiting ${tbaFor(ms)} before filling the page, until ${new Date(Date.now() + ms).toTimeString().slice(0, 5)}.`);
   await tbaSleep(ms);
 }
 
@@ -1221,7 +1241,7 @@ async function tbaOneTask(cfg, docs, at) {
   const fill = async () => (await send({
     type: 'APPLY',
     data: { answers },
-    options: { project: 'tbscience', speed: Number($('speed').value), entry, gap: Number($('gap').value), pressDone }
+    options: { project: 'tbscience', speed: tbaSpeed('tb'), entry, gap: Number($('gap').value), pressDone }
   }, tbaRun.tabId)).result;
   tbaLog(entry === 'type' ? 'Typing the answers into the page, key by key…' : 'Pasting the answers into the page, one field at a time…');
   let result;
@@ -1277,7 +1297,7 @@ function tbaSetRunning(on) {
 }
 
 async function tbaStart() {
-  if (project !== 'tbscience') return setStatus('The auto review here is for TB Science.', 'err');
+  if (project !== 'tbscience') return setStatus('The auto review here is for TB-Science_final_review.', 'err');
   if (running) return setStatus('Stop the run first.', 'err');
   if (!tbaFolder) return setStatus('Choose the workspace folder first.', 'err');
   // While the click still counts: Chrome asks for the folder each session.
@@ -1404,11 +1424,13 @@ $('tbAutoKey').addEventListener('change', async () => {
 });
 
 const TBA_SETTINGS = [['tbAutoLoop', 'checked', false],
-  ['tbAutoEntry', 'value', 'paste'], ['tbAutoFill', 'value', '540-660'], ['tbAutoNext', 'value', '20-60']];
+  ['tbAutoEntry', 'value', 'paste'], ['tbAutoSpeed', 'value', '200'], ['tbAutoFill', 'value', '540-660'],
+  ['tbAutoFillFrom', 'value', '60'], ['tbAutoFillTo', 'value', '70'], ['tbAutoNext', 'value', '20-60']];
 
 for (const [id, prop] of TBA_SETTINGS) {
   $(id).addEventListener('change', () => chrome.storage.local.set({ [id]: $(id)[prop] }));
 }
+$('tbAutoFill').addEventListener('change', () => tbaShowCustom('tb'));
 
 (async () => {
   for (const [id, prop, fallback] of TBA_SETTINGS) {
@@ -1418,6 +1440,7 @@ for (const [id, prop] of TBA_SETTINGS) {
       if (prop === 'value' && !$(id).value) $(id).value = fallback;
     } catch { /* the default stands */ }
   }
+  tbaShowCustom('tb');
   try { tbaFolder = (await slaStored(undefined, 'tbWorkspace')) || null; } catch { tbaFolder = null; }
   tbaShowFolder();
   tbaShowKey();

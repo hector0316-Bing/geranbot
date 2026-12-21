@@ -116,7 +116,7 @@
           Model, the checks and the Grading Note prompt in their places.</span>
       </button>
       <button class="pick-card" type="button" data-project="tbscience">
-        <span class="pick-name">TB Science</span>
+        <span class="pick-name">TB-Science_final_review</span>
         <span class="pick-note">Terminal Bench science task reviews — Final
           review. Catches the task name, its status, the task files and the
           instruction, and every finding with its evidence, and writes the
@@ -544,14 +544,24 @@
       <p class="hint">👍 Checked, done is pressed on every part, and looked at again until each one has it.</p>
       <label class="auto-next">
         Enter the answers
-        <select id="tbAutoEntry" title="How each answer goes into the page, as Entry on the Input tab does it. The typing speed is the Input tab's Pace, the pause between answers its Gap.">
+        <select id="tbAutoEntry" title="How each answer goes into the page, as Entry on the Input tab does it. The typing speed is set below, the pause between answers is the Input tab's Gap.">
           <option value="paste" selected>Paste per field</option>
           <option value="type">Type per key</option>
         </select>
       </label>
       <label class="auto-next">
+        Typing speed
+        <select id="tbAutoSpeed" title="How fast the answers go in: with Type per key, the pace of each key; with Paste per field, the beat around each field.">
+          <option value="120">Fast</option>
+          <option value="200" selected>Human</option>
+          <option value="280">Careful</option>
+          <option value="360">Unhurried</option>
+          <option value="480">Slow</option>
+        </select>
+      </label>
+      <label class="auto-next">
         Fill the page after
-        <select id="tbAutoFill" title="Once the review is written, how long to wait before the answers go into the page. Each wait is a random length within the range.">
+        <select id="tbAutoFill" title="Once the review is written, how long to wait before the answers go into the page. Each wait is a random length within the range; Custom takes your own range in minutes.">
           <option value="0-0">no wait</option>
           <option value="120-180">2 – 3 min</option>
           <option value="270-330">about 5 min</option>
@@ -559,8 +569,16 @@
           <option value="1140-1260">about 20 min</option>
           <option value="1680-1920">about 30 min</option>
           <option value="3300-3900">about 1 hour</option>
+          <option value="6900-7500">about 2 hours</option>
+          <option value="10500-11100">about 3 hours</option>
+          <option value="custom">Custom…</option>
         </select>
       </label>
+      <div id="tbAutoFillCustom" class="auto-custom" hidden>
+        from <input type="number" id="tbAutoFillFrom" min="0" max="1440" step="1" value="60" aria-label="Shortest wait, in minutes">
+        to <input type="number" id="tbAutoFillTo" min="0" max="1440" step="1" value="70" aria-label="Longest wait, in minutes">
+        min
+      </div>
       <label class="auto-next">
         Next task after
         <select id="tbAutoNext" title="With &quot;Go on to the next task&quot; ticked: how long to wait after a task before opening the next. Each wait is a random length within the range.">
@@ -571,12 +589,14 @@
         </select>
       </label>
       <button id="tbAutoStart" class="primary auto-start" type="button">Start auto review</button>
-      <div id="tbAutoRun" class="auto-run" role="status" hidden>
-        <span class="auto-spin" aria-hidden="true"></span>
-        <span id="tbAutoRunText" class="auto-run-text"></span>
-        <span id="tbAutoRunTime" class="auto-run-time"></span>
+      <div class="auto-dock">
+        <div id="tbAutoRun" class="auto-run" role="status" hidden>
+          <span class="auto-spin" aria-hidden="true"></span>
+          <span id="tbAutoRunText" class="auto-run-text"></span>
+          <span id="tbAutoRunTime" class="auto-run-time"></span>
+        </div>
+        <pre id="tbAutoLog" class="auto-log" hidden></pre>
       </div>
-      <pre id="tbAutoLog" class="auto-log" hidden></pre>
     </div>
 
     <!-- TB Science Blind: the four steps its CLAUDE.md describes, done for you. -->
@@ -604,24 +624,42 @@
         or revised.</p>
       <label class="auto-next">
         Enter the answers
-        <select id="tbbAutoEntry" title="How each answer goes into the page, as Entry on the Input tab does it. The typing speed is the Input tab's Pace, the pause between answers its Gap.">
+        <select id="tbbAutoEntry" title="How each answer goes into the page, as Entry on the Input tab does it. The typing speed is set below, the pause between answers is the Input tab's Gap.">
           <option value="paste" selected>Paste per field</option>
           <option value="type">Type per key</option>
         </select>
       </label>
       <label class="auto-next">
+        Typing speed
+        <select id="tbbAutoSpeed" title="How fast the answers go in: with Type per key, the pace of each key; with Paste per field, the beat around each field.">
+          <option value="120">Fast</option>
+          <option value="200" selected>Human</option>
+          <option value="280">Careful</option>
+          <option value="360">Unhurried</option>
+          <option value="480">Slow</option>
+        </select>
+      </label>
+      <label class="auto-next">
         Fill each step after
-        <select id="tbbAutoFill" title="Once a step's answers are written, how long to wait before they go into the page - before step 2 and again before step 3. Each step is 60 to 90 minutes of work for a person, so the default waits 60 to 70 minutes. Each wait is a random length within the range.">
+        <select id="tbbAutoFill" title="Once a step's answers are written, how long to wait before they go into the page - before step 2 and again before step 3. Each step is 60 to 90 minutes of work for a person, so the default waits 60 to 70 minutes. Each wait is a random length within the range; Custom takes your own range in minutes.">
           <option value="0-0">no wait</option>
           <option value="120-180">2 – 3 min</option>
           <option value="270-330">about 5 min</option>
           <option value="540-660">about 10 min</option>
-          <option value="3600-4200" selected>60 – 70 min</option>
           <option value="1140-1260">about 20 min</option>
           <option value="1680-1920">about 30 min</option>
           <option value="3300-3900">about 1 hour</option>
+          <option value="3600-4200" selected>60 – 70 min</option>
+          <option value="6900-7500">about 2 hours</option>
+          <option value="10500-11100">about 3 hours</option>
+          <option value="custom">Custom…</option>
         </select>
       </label>
+      <div id="tbbAutoFillCustom" class="auto-custom" hidden>
+        from <input type="number" id="tbbAutoFillFrom" min="0" max="1440" step="1" value="60" aria-label="Shortest wait, in minutes">
+        to <input type="number" id="tbbAutoFillTo" min="0" max="1440" step="1" value="70" aria-label="Longest wait, in minutes">
+        min
+      </div>
       <label class="auto-next">
         Next task after
         <select id="tbbAutoNext" title="With &quot;Go on to the next task&quot; ticked: how long to wait after a task before opening the next. Each wait is a random length within the range.">
@@ -632,12 +670,14 @@
         </select>
       </label>
       <button id="tbbAutoStart" class="primary auto-start" type="button">Start auto review</button>
-      <div id="tbbAutoRun" class="auto-run" role="status" hidden>
-        <span class="auto-spin" aria-hidden="true"></span>
-        <span id="tbbAutoRunText" class="auto-run-text"></span>
-        <span id="tbbAutoRunTime" class="auto-run-time"></span>
+      <div class="auto-dock">
+        <div id="tbbAutoRun" class="auto-run" role="status" hidden>
+          <span class="auto-spin" aria-hidden="true"></span>
+          <span id="tbbAutoRunText" class="auto-run-text"></span>
+          <span id="tbbAutoRunTime" class="auto-run-time"></span>
+        </div>
+        <pre id="tbbAutoLog" class="auto-log" hidden></pre>
       </div>
-      <pre id="tbbAutoLog" class="auto-log" hidden></pre>
     </div>
   </section>
 

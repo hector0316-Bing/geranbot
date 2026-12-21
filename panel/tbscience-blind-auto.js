@@ -1363,12 +1363,10 @@ async function tbbaAwaitStep3(ms) {
 }
 
 async function tbbaWaitBeforeFill(what) {
-  const [lo, hi] = ($('tbbAutoFill').value || TBBA_FILL_WAIT).split('-').map(Number);
+  const [lo, hi] = tbaFillRange('tbb', TBBA_FILL_WAIT);
   const ms = Math.round((lo + Math.random() * (Math.max(hi, lo) - lo)) * 1000);
   if (!ms) return;
-  const m = Math.floor(ms / 60000);
-  const s = Math.round((ms % 60000) / 1000);
-  tbbaLog(`${what} written. Waiting ${m ? `${m} min ` : ''}${s} s before filling the page, until ${new Date(Date.now() + ms).toTimeString().slice(0, 5)}.`);
+  tbbaLog(`${what} written. Waiting ${tbaFor(ms)} before filling the page, until ${new Date(Date.now() + ms).toTimeString().slice(0, 5)}.`);
   await tbbaSleep(ms);
 }
 
@@ -1397,7 +1395,7 @@ async function tbbaFill(answers, extra, armed) {
     result = (await send({
       type: 'APPLY',
       data: { answers },
-      options: { project: 'tbblind', speed: Number($('speed').value), entry, gap: Number($('gap').value), ...extra }
+      options: { project: 'tbblind', speed: tbaSpeed('tbb'), entry, gap: Number($('gap').value), ...extra }
     }, run.tabId)).result;
   } finally {
     run.filling = false;
@@ -1756,11 +1754,13 @@ $('tbbAutoKey').addEventListener('change', async () => {
 });
 
 const TBBA_SETTINGS = [['tbbAutoLoop', 'checked', false],
-  ['tbbAutoEntry', 'value', 'paste'], ['tbbAutoFill', 'value', TBBA_FILL_WAIT], ['tbbAutoNext', 'value', '20-60']];
+  ['tbbAutoEntry', 'value', 'paste'], ['tbbAutoSpeed', 'value', '200'], ['tbbAutoFill', 'value', TBBA_FILL_WAIT],
+  ['tbbAutoFillFrom', 'value', '60'], ['tbbAutoFillTo', 'value', '70'], ['tbbAutoNext', 'value', '20-60']];
 
 for (const [id, prop] of TBBA_SETTINGS) {
   $(id).addEventListener('change', () => chrome.storage.local.set({ [id]: $(id)[prop] }));
 }
+$('tbbAutoFill').addEventListener('change', () => tbaShowCustom('tbb'));
 
 (async () => {
   for (const [id, prop, fallback] of TBBA_SETTINGS) {
@@ -1770,6 +1770,7 @@ for (const [id, prop] of TBBA_SETTINGS) {
       if (prop === 'value' && !$(id).value) $(id).value = fallback;
     } catch { /* the default stands */ }
   }
+  tbaShowCustom('tbb');
   try { tbbaFolder = (await slaStored(undefined, 'tbbWorkspace')) || null; } catch { tbbaFolder = null; }
   tbbaShowFolder();
   tbbaShowKey();
