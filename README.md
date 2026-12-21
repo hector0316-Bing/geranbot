@@ -1913,6 +1913,16 @@ under their own heading, keeping what was there. A step 2 left in the
 waiting state is looked at once more, then goes on to step 4. Failures are
 retried as in TB Science. Nothing is run: no grader, Docker or Python.
 
+**While it runs**, the same strip as TB Science's sits under the Start
+button: a spinner, the step under way and how long it has taken; during a
+wait, how long is left and when it ends, as for the 60 to 70 minute wait
+before each fill ("1 h 04 min left, until 14:32"). While it waits for
+"Review our findings" to open, the strip counts down that whole wait, not
+each reload of the page. While the answers go in, it shows the page's own
+progress. The **Auto review** tab carries a pulsing dot while a run is going,
+and when the run ends the strip says how: finished, stopped by you, or
+stopped by an error, and when.
+
 ## Notes on the page it drives
 
 - **Collapsed sections are expanded first.** Radix unmounts closed accordion

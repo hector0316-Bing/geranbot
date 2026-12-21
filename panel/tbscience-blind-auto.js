@@ -77,14 +77,29 @@ const tbbaStopped = () => tbbaRun?.abort.signal.aborted;
 function tbbaCheckStop() {
   if (tbbaStopped()) throw new Error('Stopped.');
 }
-const tbbaSleep = (ms) => slaSleep(ms, tbbaRun.abort.signal);
+// A wait long enough to look like a stop is shown with its end time,
+// unless a longer wait around it (step 3's) is shown already.
+async function tbbaSleep(ms) {
+  const run = tbbaRun;
+  const shown = ms >= 4000 && run && !run.wait;
+  if (shown) { run.wait = { until: Date.now() + ms }; tbbaRender(); }
+  try {
+    await slaSleep(ms, run.abort.signal);
+  } finally {
+    if (shown && run.wait) { run.wait = null; tbbaRender(); }
+  }
+}
 
 /* ---------- the log ---------- */
 
 function tbbaLog(line) {
   const at = new Date().toTimeString().slice(0, 8);
   const run = tbbaRun;
-  if (run) run.log.push(`${at}  ${line}`);
+  if (run) {
+    run.log.push(`${at}  ${line}`);
+    run.step = { text: String(line).split('\n')[0], since: Date.now() };
+    tbbaRender();
+  }
   const el = $('tbbAutoLog');
   if (!run || sessionTabId === run.tabId) {
     el.hidden = false;
@@ -93,6 +108,75 @@ function tbbaLog(line) {
     setStatus(line);
   }
 }
+
+/* ---------- is it working? ---------- */
+
+// The strip under Start, as on TB Science's Auto review: a spinner, the step
+// under way and how long it has taken - or, while it waits, how long is left
+// and when the wait ends; the page's own progress while it fills. Redrawn
+// each second, and at once when the panel comes back into sight. Once the
+// run ends it says how.
+function tbbaRender() {
+  const run = tbbaRun;
+  const box = $('tbbAutoRun');
+  if (!run) return;
+  $('tabAuto').classList.add('auto-running');
+  if (sessionTabId !== run.tabId) { box.hidden = true; return; }
+  const now = Date.now();
+  const step = run.step || { text: 'Starting…', since: run.startedAt };
+  let text = step.text;
+  let time;
+  if (run.wait) {
+    time = `${tbaFor(run.wait.until - now)} left, until ${new Date(run.wait.until).toTimeString().slice(0, 5)}`;
+  } else {
+    if (run.filling && run.page) text = run.page;
+    time = tbaFor(now - step.since);
+  }
+  box.hidden = false;
+  box.className = `auto-run${run.wait ? ' waiting' : ''}`;
+  $('tbbAutoRunText').textContent = text;
+  $('tbbAutoRunText').title = `${text}\nRunning since ${new Date(run.startedAt).toTimeString().slice(0, 5)}.`;
+  $('tbbAutoRunTime').textContent = time;
+}
+
+// While the answers go in, what the page says it is on.
+async function tbbaPollPage() {
+  const run = tbbaRun;
+  if (!run?.filling || run.pinging) return;
+  run.pinging = true;
+  try {
+    const res = await send({ type: 'PING' }, run.tabId);
+    const p = res.progress;
+    run.page = res.busy && p ? (p.text || `${p.phase} ${p.index} of ${p.total}…`) : null;
+  } catch { /* the page is busy navigating; the next tick asks again */ } finally {
+    run.pinging = false;
+  }
+}
+
+function tbbaTicker(on) {
+  const run = tbbaRun;
+  if (!run) return;
+  clearInterval(run.ticker);
+  run.ticker = null;
+  if (!on) return;
+  let n = 0;
+  run.ticker = setInterval(() => {
+    tbbaRender();
+    if (++n % 2 === 0) tbbaPollPage();
+  }, 1000);
+}
+
+function tbbaShowEnd(kind, text) {
+  if (!tbaRun) $('tabAuto').classList.remove('auto-running');
+  const box = $('tbbAutoRun');
+  box.hidden = false;
+  box.className = `auto-run ended ${kind}`;
+  $('tbbAutoRunText').textContent = text;
+  $('tbbAutoRunText').title = text;
+  $('tbbAutoRunTime').textContent = `at ${new Date().toTimeString().slice(0, 5)}`;
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tbbaRender(); });
 
 /* ---------- the workspace ---------- */
 
@@ -1259,14 +1343,23 @@ const tbbaPast2 = (x) => ['findings', 'ready', 'done'].includes(x?.stage);
 // Step 3 after Submit blind review: it may take a few minutes to open. The
 // page is looked at until it has, reloaded every 90 s, for up to `ms`.
 async function tbbaAwaitStep3(ms) {
+  const run = tbbaRun;
   const end = Date.now() + ms;
-  let s = await tbbaAwait(tbbaPast2, Math.min(60000, ms));
-  while (s && !tbbaPast2(s) && Date.now() < end) {
-    await chrome.tabs.reload(tbbaRun.tabId);
-    await tbbaSleep(3000);
-    s = await tbbaAwait(tbbaPast2, Math.max(5000, Math.min(90000, end - Date.now())));
+  // The strip counts down the whole wait, not each look at the page.
+  run.wait = { until: end };
+  tbbaRender();
+  try {
+    let s = await tbbaAwait(tbbaPast2, Math.min(60000, ms));
+    while (s && !tbbaPast2(s) && Date.now() < end) {
+      await chrome.tabs.reload(run.tabId);
+      await tbbaSleep(3000);
+      s = await tbbaAwait(tbbaPast2, Math.max(5000, Math.min(90000, end - Date.now())));
+    }
+    return s;
+  } finally {
+    run.wait = null;
+    tbbaRender();
   }
-  return s;
 }
 
 async function tbbaWaitBeforeFill(what) {
@@ -1297,11 +1390,19 @@ async function tbbaFill(answers, extra, armed) {
   if (armed) await tbbArmConfirm(tbbaRun.tabId);
   const entry = $('tbbAutoEntry').value === 'type' ? 'type' : 'paste';
   tbbaLog(entry === 'type' ? 'Typing the answers into the page, key by key…' : 'Pasting the answers into the page, one field at a time…');
-  const result = (await send({
-    type: 'APPLY',
-    data: { answers },
-    options: { project: 'tbblind', speed: Number($('speed').value), entry, gap: Number($('gap').value), ...extra }
-  }, tbbaRun.tabId)).result;
+  const run = tbbaRun;
+  run.filling = true;
+  let result;
+  try {
+    result = (await send({
+      type: 'APPLY',
+      data: { answers },
+      options: { project: 'tbblind', speed: Number($('speed').value), entry, gap: Number($('gap').value), ...extra }
+    }, run.tabId)).result;
+  } finally {
+    run.filling = false;
+    run.page = null;
+  }
   tbbaLog(PROJECTS.tbblind.applyStatus(result).msg);
   return result;
 }
@@ -1537,9 +1638,13 @@ async function tbbaStart() {
   if (!(await tbbaAllowed(true))) return setStatus('The workspace folder needs leave to be written to.', 'err');
 
   const loop = $('tbbAutoLoop').checked;
-  tbbaRun = { tabId: sessionTabId, abort: new AbortController(), log: [], kept: new Map(), visited: new Set(), doneSeen: new Set(), rechecked: new Set(), tried: new Set(), indexUrl: null, files: [] };
+  tbbaRun = { tabId: sessionTabId, abort: new AbortController(), log: [], kept: new Map(), visited: new Set(), doneSeen: new Set(), rechecked: new Set(), tried: new Set(), indexUrl: null, files: [],
+    startedAt: Date.now(), step: null, wait: null, filling: false, page: null, ticker: null };
   tbbaSetRunning(true);
+  tbbaTicker(true);
+  tbbaRender();
   let finished = 0;
+  let ending = null;
   try {
     // Leave to script a page given by the toolbar click lasts only while the
     // tab stays on it, and a loop moves on - so the site is asked for, once,
@@ -1569,6 +1674,7 @@ async function tbbaStart() {
         tbbaLog(`${r.task} — marked done.`);
         if (!loop) {
           tbbaLog('One task done; stopping, as "Go on to the next task" is unticked.');
+          ending = ['ok', `Finished: ${r.task} reviewed and marked done.`];
           break;
         }
         const [lo, hi] = ($('tbbAutoNext').value || '20-60').split('-').map(Number);
@@ -1599,9 +1705,13 @@ async function tbbaStart() {
     const stopped = e.message === 'Stopped.';
     tbbaLog(stopped ? `Stopped. ${finished} task${finished === 1 ? '' : 's'} reviewed.` : `${e.message}\n${finished} task${finished === 1 ? '' : 's'} reviewed before this.`);
     if (sessionTabId === tbbaRun.tabId) statusEl.className = `status ${stopped ? '' : 'err'}`;
+    const done = `${finished} task${finished === 1 ? '' : 's'} reviewed`;
+    ending = stopped ? ['', `Stopped by you; ${done}.`] : ['err', `Stopped by an error: ${e.message.split('\n')[0]} (${done})`];
   } finally {
     const mine = sessionTabId === tbbaRun.tabId;
+    tbbaTicker(false);
     tbbaRun = null;
+    tbbaShowEnd(...(ending || ['', 'Not running.']));
     if (mine) { tbbaSetRunning(false); refresh(); }
   }
 }
