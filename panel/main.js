@@ -400,11 +400,20 @@ catchBtn.addEventListener('click', async () => {
 
 /* ---------- type into page ---------- */
 
+// An auto review going in this panel (Suite Life, TB Science, TB Science
+// Blind) keeps Catch to itself, whatever the page's own fill is doing.
+// (Their scripts load after this one, hence typeof.)
+function autoRunning() {
+  return !!((typeof slaRun !== 'undefined' && slaRun)
+    || (typeof tbaRun !== 'undefined' && tbaRun)
+    || (typeof tbbaRun !== 'undefined' && tbbaRun));
+}
+
 function setRunning(on) {
   running = on;
   applyBtn.textContent = on ? 'Stop' : ($('entry').value === 'type' ? 'Type into page' : 'Paste into page');
   applyBtn.classList.toggle('stop', on);
-  catchBtn.disabled = on;
+  catchBtn.disabled = on || autoRunning();
   editor.readOnly = on;
 
   clearInterval(poller);
@@ -646,12 +655,16 @@ async function refresh() {
   }
 }
 
-// The panel document can outlive a tab switch, so follow the active tab.
-chrome.tabs.onActivated.addListener(async ({ tabId }) => {
-  if (tabId === sessionTabId) return;
-  await loadSession(tabId);
-  refresh();
+// Each tab has a panel of its own (background.js), so this one never follows
+// the user to another tab: it stays with the tab it was opened on, hidden
+// while another is in front. Following used to load the other tab's session
+// into it - clearing the status, the run strip and the log of an auto review
+// still going here - so coming back showed a run that looked stopped. Coming
+// back now only reads the page again.
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  if (tabId === sessionTabId) refresh();
 });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
 (async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

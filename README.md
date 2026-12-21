@@ -94,6 +94,12 @@ panel is enabled only for the tab whose icon you clicked, so:
 - coming back to the first tab restores exactly what was there;
 - closing a tab discards its session.
 
+Each tab's panel stays with its own tab while another is in front: it does not
+load the other tab's session. An auto review going in it keeps its strip, its
+log and its Stop button up to date the whole time, and coming back only reads
+the page again. (A panel that followed the active tab used to clear all that on
+the way out, so a run that was still going looked stopped on return.)
+
 State is filed under the tab id in `chrome.storage.session`, so it lives as long
 as the browser session and never reaches disk.
 
