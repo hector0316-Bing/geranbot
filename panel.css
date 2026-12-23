@@ -722,25 +722,6 @@ button.tab[aria-selected="true"].auto-running::after { background: var(--accent-
   .tab.auto-running::after { animation: none; }
 }
 
-/* TB-Science_final_review's and TB-Science_blind_review's run strip and log
-   stay in sight: pinned to the foot of the Auto review tab while its settings
-   scroll by, so what the run is doing never scrolls away. */
-.auto-dock {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin: 0 -10px -10px;
-  padding: 0 10px 10px;
-  background: var(--field);
-  border-radius: 0 0 8px 8px;
-}
-
-.auto-dock:has(> :not([hidden])) {
-  box-shadow: 0 -6px 8px -6px color-mix(in srgb, var(--fg) 18%, transparent);
-}
-
-.auto-dock .auto-log { max-height: min(calc(100vh - 360px), 38vh); }
-
 /* The log has the tab to itself, so it takes most of its height. */
 .auto-log {
   margin: 8px 0 0;
@@ -756,6 +737,21 @@ button.tab[aria-selected="true"].auto-running::after { background: var(--accent-
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* TB-Science_final_review, TB-Science_blind_review and ALE_final_review: the
+   settings and the Start / Stop button stay where they are, and the log takes
+   what height is left and scrolls by itself. The log's height is 0 to begin
+   with so that a long one never stretches the tab; only a panel too short for
+   the settings and a few lines of log scrolls as a whole. */
+.auto:has(> .auto-dock) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.auto:has(> .auto-dock) > * { flex: none; }
+.auto:has(> .auto-dock) > .auto-dock { flex: 1 0 auto; display: flex; flex-direction: column; }
+.auto-dock > .auto-run { flex: none; }
+.auto-dock > .auto-log { flex: 1 0 auto; height: 0; min-height: 130px; max-height: none; }
 
 .auto-key {
   display: flex;

@@ -1991,8 +1991,8 @@ Severity is High, Medium, Low, No issue or Unsure; the decision Approve,
 Reject or Ask an expert. `"fix"` and `"effect"` reword an issue's fix through
 **Edit fix**, before its decision is pressed. A decision already pressed is
 not pressed again. Each issue is read back once written, and anything the page
-did not keep is reported. A dialog the page opens stops the fill: it is yours
-to answer.
+did not keep is reported. A dialog the page opens stops the fill, unless it only
+asks whether to leave.
 
 ### Auto review
 
@@ -2019,13 +2019,20 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    stays a draft. It also stays one if any answer did not go in or a file edit
    is to be attached. A report that asks anything else is left open, and the
    log says why.
-7. With **Then claim the next task** ticked too, the run goes back to the
-   homepage, presses the first **Claim** on the list, and starts again at 1,
+7. With **Then claim the next task** ticked too, the run waits (**Next
+   task after**), goes back to the homepage, presses the first **Claim** on the list, and starts again at 1,
    until no task has one. It can also be started on the homepage. A review left
    as a draft ends the run. The list had not been seen either: a claim prompt
    it does not understand is left open, and the page is saved into
    `auto_reviews/`. The site checks in 90 minutes after a claim and wants an
    answer within 15, which only you can give.
+
+**A dialog on the page.** One that asks whether to leave and offers to go on
+is answered by staying: Continue, else Stay or Cancel. One that asks whether
+you are still there, or anything else, is yours: the panel beeps, the log says
+what is asked, and the run goes on once it is answered. It is looked for every
+15 s during a wait, and before a fill and a submit. The browser's own "Leave
+site?" box cannot be reached by an extension.
 
 **Left to you**, and listed in the log as "For you": attaching a file edit
 (an issue that needs one gets its severity but no decision, since the decision

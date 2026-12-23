@@ -440,10 +440,31 @@ function aleNormalize(input) {
 
 /* ---------- writing them ---------- */
 
-// A dialog the page puts up in answer to a press is the user's to answer.
-function aleCheckDialog() {
-  const d = document.querySelector('dialog[open]');
-  if (d) throw new Error(`The page is asking something, which is left to you: "${aleText(d).replace(/\s+/g, ' ').slice(0, 200)}"`);
+// A dialog the page has put up. One that asks whether to leave, and offers to
+// go on, is answered by staying: Continue, else Stay or Cancel. One that asks
+// whether the reviewer is there is not - the site gives the task back when
+// nobody answers, and only a person can say they are there. Any other is the
+// user's to answer too. Said as { open, left: "Continue" } or { open, text }.
+const ALE_STAY = [/^(yes, )?continue\b/i, /^(stay|keep)\b/i, /^cancel\b/i];
+const ALE_THERE = /still (there|here|working|reviewing|active|with us)|are you (there|here|working)|check(ing)?[- ]in\b|back to the (pool|queue)|(respond|answer|reply) (within|in|by|before)/i;
+async function aleDialog() {
+  const get = () => document.querySelector('dialog[open], [role="alertdialog"]:not([hidden])');
+  const d = get();
+  if (!d || !isVisible(d)) return { open: false };
+  const text = aleText(d).replace(/\s+/g, ' ').slice(0, 300);
+  if (ALE_THERE.test(text)) return { open: true, there: true, text };
+  const buttons = Array.from(d.querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled);
+  const stay = ALE_STAY.map((re) => buttons.filter((b) => re.test(buttonText(b)))).find((x) => x.length);
+  if (!buttons.some((b) => /^(yes, )?leave\b/i.test(buttonText(b))) || stay?.length !== 1) return { open: true, text };
+  const pressed = buttonText(stay[0]);
+  stay[0].click();
+  const gone = await until(() => get() !== d, { timeout: 3000 });
+  return gone ? { open: false, pressed, text } : { open: true, text };
+}
+
+async function aleCheckDialog() {
+  const d = await aleDialog();
+  if (d.open) throw new Error(`The page is asking something, which is left to you: "${d.text}"`);
 }
 
 async function aleOpen(get) {
@@ -480,7 +501,7 @@ async function applyAle(input, options = {}) {
   if (!isAlePage()) throw new Error('This does not look like an ALE task page.');
   const a = aleNormalize(input);
   if (!a.issues.length && !a.additional.length) throw new Error('No answers to write - give "issues" or "additional".');
-  aleCheckDialog();
+  await aleCheckDialog();
 
   const base = Math.max(0, Number(options.speed ?? 200));
   const paste = options.entry === 'paste';
@@ -506,7 +527,7 @@ async function applyAle(input, options = {}) {
       const step = async (fn) => {
         checkCancelled();
         await fn(await aleOpen(get));
-        aleCheckDialog();
+        await aleCheckDialog();
         await gapPause(gap);
       };
 
@@ -590,7 +611,7 @@ async function applyAle(input, options = {}) {
         await wait(settleMs);
         add?.click();
         await until(() => aleAdded().length > had || document.querySelector('dialog[open]'), { timeout: 4000 });
-        aleCheckDialog();
+        await aleCheckDialog();
         if (aleAdded().length <= had) { missed.push(`${name} - "+ Add issue and fix" added nothing under Additional issues`); continue; }
         // The page may put the new one first or last: it is the blank one.
         index = aleAdded().findIndex(blank);
@@ -610,7 +631,7 @@ async function applyAle(input, options = {}) {
         if (!ctl) { missed.push(`${name} "${key}" - no such field on its form`); continue; }
         if (ctl.tagName === 'SELECT' && !aleOption(ctl, want[key])) { missed.push(`${name} "${key}" - the page does not offer "${want[key]}"`); continue; }
         await aleWriteBox(ctl, want[key], base, paste);
-        aleCheckDialog();
+        await aleCheckDialog();
         const now = aleAddedControls(get())[key]?.value || '';
         if (norm(now) !== norm(want[key])) missed.push(`${name} "${key}" - the page did not keep it`);
         await gapPause(gap);
@@ -686,7 +707,7 @@ async function aleSubmit({ recommendation, check = '', share = false } = {}) {
   if (!/^(essential|helpful|hold)$/i.test(recommendation || '')) throw new Error('The recommendation must be Essential, Helpful or Hold.');
   const holding = /^hold$/i.test(recommendation);
   if (holding && !check.trim()) throw new Error('Hold needs what should be checked.');
-  aleCheckDialog();
+  await aleCheckDialog();
   const btn = document.querySelector('[data-do="submit"]');
   if (!btn || btn.disabled) throw new Error('Submit review cannot be pressed.');
   const toast = () => oneLine(document.querySelector('#toast')?.textContent);
@@ -735,7 +756,10 @@ async function aleSubmit({ recommendation, check = '', share = false } = {}) {
   // Sent when the page has gone on from the task, or its notice says so. The
   // report's own words prove nothing: a finding may well say "submitted".
   const sent = () => !isAlePage() || (toast() !== before && /\bsubmitted\b/i.test(toast()) && !/\b(not|could|fail)/i.test(toast()));
-  if (await until(sent, { timeout: 20000, step: 200 })) return { submitted: true };
+  for (let look = 0; look < 40; look++) {
+    if (await until(sent, { timeout: 500, step: 100 })) return { submitted: true };
+    if (report()) await aleDialog(); // "Leave or continue?" on the way out
+  }
   return leave(`Confirm and submit was pressed, but the page has not said the review went in${toast() ? ` (it says: ${toast()})` : ''}${
     shareBox() && !shareBox().made ? '. It may want the "comfortable sharing" box ticked' : ''}. Look at the page`);
 }
@@ -751,14 +775,14 @@ async function aleClaim() {
   if (isAlePage()) {
     // Submitting is expected to go home by itself; the page's own link if not.
     if (!await until(() => !isAlePage(), { timeout: 8000, step: 200 })) {
-      if (prompt()) return leave('a dialog is still open on the task page');
+      if ((await aleDialog()).open) return leave('a dialog is still open on the task page');
       document.querySelector('[data-do="back"]')?.click();
     }
   }
   if (!await until(() => !isAlePage() && claims().length, { timeout: 20000, step: 250 })) {
     return isAlePage() ? leave('the page did not go back to the task list') : { ...leave('no task with a Claim button is on the list'), none: true };
   }
-  if (prompt()) return leave('a dialog is open over the task list');
+  if ((await aleDialog()).open) return leave('a dialog is open over the task list');
   const btn = claims()[0];
   btn.scrollIntoView({ block: 'center' });
   await wait(400);
@@ -782,7 +806,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim },
+  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

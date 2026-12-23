@@ -91,6 +91,8 @@ function aleaRender() {
 async function aleaTick() {
   const run = aleRun;
   aleaRender();
+  // During a wait the page may ask something; looked at every 15 s.
+  if (run?.wait && !run.asking && ++run.ticks % 15 === 0) aleaDialog(run).catch(() => { /* the next look asks again */ });
   if (!run?.onPage || run.pinging) return;
   run.pinging = true;
   try {
@@ -165,6 +167,42 @@ async function aleaDocs() {
 
 async function aleaCommand(name, args = {}) {
   return (await send({ type: 'COMMAND', name, args, options: { project: 'ale' } }, aleRun.tabId)).result;
+}
+
+// Look at the dialog the page may have open. "Leave or continue?" is answered
+// by staying; anything else is for the user, called with a beep, once each.
+async function aleaDialog(run = aleRun) {
+  if (run.asking) return { open: true };
+  run.asking = true;
+  try {
+    const d = await aleaCommand('dialog');
+    if (d.pressed) aleaLog(`The page asked "${d.text}"; "${d.pressed}" was pressed.`);
+    if (d.open && run.asked !== d.text) {
+      aleaLog(`${d.there ? 'The page is checking that you are there. Answer it yourself, soon' : 'The page is asking something. Answer it yourself'}: "${d.text}"`);
+      aleaBeep();
+    }
+    run.asked = d.open ? d.text : null;
+    return d;
+  } finally { run.asking = false; }
+}
+
+function aleaBeep() {
+  try {
+    const ctx = new AudioContext();
+    for (const at of [0, 0.35, 0.7]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = 880;
+      o.connect(ctx.destination);
+      o.start(ctx.currentTime + at);
+      o.stop(ctx.currentTime + at + 0.2);
+    }
+    setTimeout(() => ctx.close(), 1500);
+  } catch { /* no sound: the log says it */ }
+}
+
+// Go on only once nothing is being asked.
+async function aleaClear() {
+  while ((await aleaDialog()).open) { aleaCheckStop(); await aleaSleep(3000); }
 }
 
 async function aleaOnPage(fn) {
@@ -635,10 +673,20 @@ async function aleaTask(cfg, docs) {
   }
 
   aleaLog('Filling the page…');
-  const fill = () => aleaOnPage(async () => (await send({
+  const fillOnce = () => aleaOnPage(async () => (await send({
     type: 'APPLY', data: { answers },
     options: { project: 'ale', speed: tbaSpeed('ale'), entry: $('aleAutoEntry').value, gap: Number($('gap').value) }
   }, aleRun.tabId)).result);
+  // A question in the middle of a fill stops it; once answered, it goes on
+  // from there, since what is already written is left alone.
+  const fill = async () => {
+    for (let go = 1; ; go++) {
+      await aleaClear();
+      try { return await fillOnce(); } catch (e) {
+        if (go >= 5 || !/^The page is asking something/.test(e.message)) throw e;
+      }
+    }
+  };
   let result = await fill();
   if (result.missed.length) {
     aleaLog(`${PROJECTS.ale.applyStatus(result).msg}\nFilling what is missing once more.`);
@@ -658,6 +706,7 @@ async function aleaTask(cfg, docs) {
   if (!$('aleAutoSubmit').checked) aleaLog('Left as a draft: "Submit the review" is unticked.');
   else if (undone.length || !result.state.allDone) aleaLog('Left as a draft: something is still to be done on the page before it can go in.');
   else {
+    await aleaClear();
     aleaLog('Pressing Submit review…');
     submit = await aleaCommand('submit', {
       recommendation: review.recommendation.choice, check: written.hold_check || '', share: $('aleAutoShare').checked
@@ -688,7 +737,7 @@ async function aleaStart() {
     return setStatus('The workspace folder needs leave to be written to.', 'err');
   }
   const run = aleRun = {
-    tabId: sessionTabId, abort: new AbortController(), log: [], wait: null, onPage: false, page: null,
+    tabId: sessionTabId, abort: new AbortController(), log: [], wait: null, ticks: 0, asking: false, asked: null, onPage: false, page: null,
     step: { text: 'Starting…', since: Date.now() }
   };
   aleaSetRunning(true);
@@ -704,7 +753,10 @@ async function aleaStart() {
       r = await aleaTask(cfg, docs);
       if (r.submit?.submitted) sent++;
       if (!r.submit?.submitted || !$('aleAutoNext').checked) break;
-      aleaLog(`${r.task} submitted (${sent} in this run).`);
+      const [lo, hi] = ($('aleAutoNextAfter').value || '20-60').split('-').map(Number);
+      const ms = Math.round((lo + Math.random() * (hi - lo)) * 1000);
+      aleaLog(`${r.task} submitted (${sent} in this run). Waiting ${tbaFor(ms)} before claiming the next task…`);
+      await aleaSleep(ms);
     }
     if (!r) throw new Error('No task with a Claim button is on the list.');
     if (r.submit?.submitted && $('aleAutoNext').checked) aleaLog(`No more tasks to claim; ${sent} submitted in this run.`);
@@ -760,7 +812,7 @@ $('aleAutoKey').addEventListener('change', async () => {
   slaShowKey();
 });
 
-const ALEA_SETTINGS = [['aleAutoSubmit', 'checked', false], ['aleAutoShare', 'checked', false], ['aleAutoNext', 'checked', false], ['aleAutoEntry', 'value', 'paste'], ['aleAutoSpeed', 'value', '200'],
+const ALEA_SETTINGS = [['aleAutoSubmit', 'checked', false], ['aleAutoShare', 'checked', false], ['aleAutoNext', 'checked', false], ['aleAutoNextAfter', 'value', '20-60'], ['aleAutoEntry', 'value', 'paste'], ['aleAutoSpeed', 'value', '200'],
   ['aleAutoFill', 'value', '540-660'], ['aleAutoFillFrom', 'value', '60'], ['aleAutoFillTo', 'value', '70']];
 for (const [id, prop] of ALEA_SETTINGS) $(id).addEventListener('change', () => chrome.storage.local.set({ [id]: $(id)[prop] }));
 $('aleAutoFill').addEventListener('change', () => tbaShowCustom('ale'));
