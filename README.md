@@ -2171,3 +2171,16 @@ if it has one) in `PAGE_PROJECTS`, a `panel/<name>.js` that registers its
 wording and messages in `PROJECTS`, both files added to the load lists
 (`PAGE_SCRIPTS` in panel/main.js, the script tags in panel.html, and
 `DETECT_ORDER` in content/main.js), and a card in the chooser in panel.html.
+
+## Version numbers
+
+`version` in [manifest.json](manifest.json) is `project.feature.shared`:
+
+| Number | Goes up when | Example |
+|---|---|---|
+| first | a new project is added | 11.8.0 → 12.0.0 |
+| second | one project gets a new feature | 11.8.0 → 11.9.0 |
+| last | a feature is added across all projects | 11.8.0 → 11.8.1 |
+
+The numbers after the one that goes up start again at 0. The first number is the
+count of projects: ALE_final_review was the 11th.
