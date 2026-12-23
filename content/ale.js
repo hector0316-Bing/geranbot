@@ -659,21 +659,6 @@ async function applyAle(input, options = {}) {
 
 /* ---------- for the auto review ---------- */
 
-// Bring one issue or task file into view, for the user to look at.
-async function aleShow({ issue, file }) {
-  if (busy) throw new Error('The page is being read or filled.');
-  if (issue) {
-    const det = await aleOpen(() => aleIssues()[issue - 1]);
-    if (!det) throw new Error(`There is no issue ${issue} on the page.`);
-    det.scrollIntoView({ block: 'start' });
-    return;
-  }
-  const box = document.querySelector('#materials');
-  box.open = true;
-  if (!await aleShowTab('Files') || !await aleShowFile(file)) throw new Error(`The page did not open ${file}.`);
-  box.scrollIntoView({ block: 'start' });
-}
-
 function aleState() {
   const ale = isAlePage();
   const all = ale ? aleIssues() : [];
@@ -821,7 +806,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow },
+  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

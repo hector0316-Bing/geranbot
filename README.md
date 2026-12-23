@@ -2027,12 +2027,17 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    `auto_reviews/`. The site checks in 90 minutes after a claim and wants an
    answer within 15, which only you can give.
 
-**A look at it yourself.** During the wait of step 5 the panel beeps and shows
-every issue and task file in a list, the files the review cites first (●).
-**Next**, **Back** or the list opens one on the page, with the review's
-decision and reasons beside it. It moves only when you press. When the
-wait is over the page is filled, whatever you have open; **Fill now** ends the
-wait early. With **no wait** chosen there is no such stop.
+**The viewer.** During the wait of step 5 a window of the extension's own opens
+and shows everything by itself, one item after another: each issue, the
+additional ones, the run details, the files the review cites (●), then the
+other files and images, with the review's decision and reasons beside each.
+The wait is shared among them, up to 90 s each, with three times as long for
+the issues, the run details and the cited files, and a long file scrolls past
+by itself. **Pause**, **Back**, **Next** and the list are there if you want
+them. It shows the copy caught at the start and does nothing on the ALE page.
+The page is filled when the wait ends, whatever is showing, or at once with
+**Fill now**. With **no wait** chosen there is no viewer. Its code is
+[viewer.html](viewer.html) and [panel/ale-viewer.js](panel/ale-viewer.js).
 
 **A dialog on the page.** One that asks whether to leave and offers to go on
 is answered by staying: Continue, else Stay or Cancel. One that asks whether

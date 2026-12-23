@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ALE task viewer</title>
+<link rel="stylesheet" href="panel.css">
+<style>
+  body { display: grid; grid-template: auto minmax(0, 1fr) / 260px minmax(0, 1fr); }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  #title { flex: 1; min-width: 0; margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  header button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--fg); font: inherit; cursor: pointer; }
+  #list { overflow: auto; margin: 0; padding: 6px; border-right: 1px solid var(--line); list-style: none; }
+  #list button { width: 100%; padding: 4px 8px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 12px/1.4 inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  #list button.seen { color: var(--fg); }
+  #list button[aria-current="true"] { background: var(--accent); color: var(--accent-fg); }
+  main { display: flex; flex-direction: column; min-height: 0; }
+  #note { flex: none; max-height: 30vh; overflow: auto; margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; }
+  #body pre { margin: 0; font: 13px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #body img { max-width: 100%; background: #fff; }
+</style>
+</head>
+<body>
+  <header>
+    <h1 id="title">Waiting for the review…</h1>
+    <span id="time" role="status"></span>
+    <button id="back" type="button">Back</button>
+    <button id="play" type="button">Pause</button>
+    <button id="next" type="button">Next</button>
+  </header>
+  <ol id="list"></ol>
+  <main>
+    <p id="note"></p>
+    <div id="body" tabindex="0"></div>
+  </main>
+  <script src="panel/ale-viewer.js"></script>
+</body>
+</html>
