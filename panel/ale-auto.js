@@ -746,8 +746,6 @@ async function aleaWaitForFill(ms, items) {
   let at = -1;
   let left = 0;
   let last = Date.now();
-  let still = false;
-  let away = false; // the tab was behind another
   try {
     while (!run.fillNow && Date.now() < until) {
       await slaSleep(500, run.abort.signal);
@@ -767,21 +765,15 @@ async function aleaWaitForFill(ms, items) {
       } catch { /* the page is not answering; the next look asks again */ }
       if (run.paused || run.asked || !here || !run.watching) {
         run.page = run.paused ? 'Paused by you' : run.asked ? 'The page is asking something' : !here ? 'The review goes on in the background; the task view waits for you on the ALE tab' : 'Starts when you are back at the computer';
-        if (!here) away = true;
-        if (!still) { still = true; aleaCommand('show', { stop: true }).catch(() => {}); }
         continue;
       }
-      // Back from a pause: the rest of the item's time, scrolling left to them.
-      still = false;
       left -= step;
-      if (away && at >= 0 && left > 0) aleaCommand('show', { ...items[at].show, ms: left }).catch(() => {});
-      away = false;
       if (at < 0 || (left <= 0 && at < items.length - 1)) {
         at++;
         const rest = items.slice(at).length;
         left = Math.min(ALEA_LONGEST, Math.max(0, until - now) / rest);
         $('aleLookNote').textContent = `${items[at].label}\n${items[at].note}`;
-        try { await aleaCommand('show', { ...items[at].show, ms: left }); } catch (e) { setStatus(e.message, 'err'); }
+        try { await aleaCommand('show', items[at].show); } catch (e) { setStatus(e.message, 'err'); }
       }
       run.page = left <= 0 && at === items.length - 1 ? `All ${items.length} shown` : `Showing ${at + 1} of ${items.length}: ${items[at].label}`;
     }
@@ -789,7 +781,6 @@ async function aleaWaitForFill(ms, items) {
     run.wait = null;
     run.page = null;
     $('aleLook').hidden = true;
-    try { await aleaCommand('show', { stop: true }); } catch { /* the page has gone */ }
   }
   if (at < items.length - 1) aleaLog(`${at + 1} of ${items.length} issues and files were shown before the wait ended.`);
 }
@@ -801,6 +792,24 @@ $('aleLookPause').addEventListener('click', () => {
   $('aleLookPause').textContent = aleRun.paused ? 'Go on' : 'Pause';
 });
 $('aleLookFill').addEventListener('click', () => { if (aleRun) aleRun.fillNow = true; });
+
+// Submitted, and on to the dashboard. The page may be gone before it answers;
+// one that is no longer the task's has taken the review.
+async function aleaSubmit(args) {
+  let r;
+  try { r = await aleaCommand('submit', args); } catch (e) {
+    aleaCheckStop();
+    await aleaSleep(3000);
+    const s = await aleaCommand('state').catch(() => null);
+    r = s && !s.ale ? { submitted: true } : { submitted: false, why: e.message };
+  }
+  if (r.stayed) aleaLog('The page was about to leave with something unsaved. It was kept there, and the review submitted again.');
+  if (r.submitted) {
+    const d = await aleaCommand('dashboard').catch(() => null);
+    if (d?.pressed) aleaLog('Pressed "Go to dashboard".');
+  }
+  return r;
+}
 
 async function aleaTask(cfg, docs) {
   const mine = () => sessionTabId === aleRun.tabId;
@@ -886,7 +895,7 @@ async function aleaTask(cfg, docs) {
   else {
     await aleaClear();
     aleaLog('Pressing Submit review…');
-    submit = await aleaCommand('submit', {
+    submit = await aleaSubmit({
       recommendation: review.recommendation.choice, check: written.hold_check || '', share: review.recommendation.share
     });
     aleaLog(submit.submitted ? `Submitted as ${review.recommendation.choice}${review.recommendation.share ? ', with "comfortable sharing" ticked' : ', with "comfortable sharing" left unticked'}. ${review.recommendation.share_reason}` : `Not submitted: ${submit.why}.`);

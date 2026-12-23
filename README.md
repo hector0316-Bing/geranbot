@@ -2017,7 +2017,8 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
 5. After the wait chosen, the answers go into the page.
 6. With **Submit the review** ticked, Submit review is pressed and its **Quick
    check before submitting** answered: the recommendation the review came to
-   (Essential, Helpful or Hold, with **What should we check?** filled in), then
+   (Essential, Helpful or Hold, with **What should we check?** filled in and
+   **Keep this report on hold until the concern is resolved** ticked), then
    **Confirm and submit**. The box saying you are comfortable sharing the
    findings with the authors is ticked when the review says they are fit to
    share: every approved finding and additional issue confirmed in the files,
@@ -2027,7 +2028,12 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    Submit when you want to look first. Submit unticked (the default), the review
    stays a draft. It also stays one if any answer did not go in or a file edit
    is to be attached. A report that asks anything else is left open, and the
-   log says why.
+   log says why. Should the page keep **Confirm and submit** greyed out or refuse
+   the report, it is filled in once more, and then left with the page's own
+   words in the log. The page can bring up Chrome's "Leave site? Changes you made
+   may not be saved" on the first confirm. That move is called off, as Cancel
+   does, and the review is submitted once more, up to three times in all. Once
+   it is in, **Go to dashboard** is pressed.
 7. With **Then claim the next task** ticked too, the run waits (**Next
    task after**), goes back to the homepage, presses the first **Claim** on the list, and starts again at 1,
    until no task has one. It can also be started on the homepage. A review left
@@ -2041,7 +2047,8 @@ is taken through every issue and its evidence, the run details, then the source
 files that are listed: named by an issue as where it is or what its fix
 changes, or by the review. The picker's other files are not shown. The review's
 decision and reasons are in the panel. The wait is shared evenly, up to 90 s
-each, and a long item scrolls past by itself until you scroll or click. It starts by itself
+each. The page is not scrolled, only brought to an item that is out of sight:
+scrolling through a long one is yours. It starts by itself
 when the computer has been used, in any program, in the last ten minutes, and
 then plays with no hand on the mouse or keyboard. After a longer absence it
 starts at your first touch of the mouse or a key, or on **Start watching**,

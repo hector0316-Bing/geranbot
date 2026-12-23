@@ -478,6 +478,8 @@ async function aleDialog() {
   const get = () => document.querySelector('dialog[open], [role="alertdialog"]:not([hidden])');
   const d = get();
   if (!d || !isVisible(d)) return { open: false };
+  // The review is in, and this is the way home: not a question.
+  if (d.contains(aleDashboard())) return { open: false };
   const text = aleText(d).replace(/\s+/g, ' ').slice(0, 300);
   if (ALE_THERE.test(text)) return { open: true, there: true, text };
   const buttons = Array.from(d.querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled);
@@ -706,12 +708,9 @@ async function applyAle(input, options = {}) {
 
 /* ---------- showing the task to the user ----------
    One issue, the run details or one file, opened on the page with the folds
-   inside it, and moved past slowly so that all of it is seen. The panel plays
-   it once the user has said they are watching, and asks `present` whether the
-   tab is still in front. */
-
-let aleWatched = false;
-let aleRoll = null; // the timer moving past what is shown
+   inside it, and left there: the page is not scrolled, but for one jump to an
+   item that is out of sight. The panel plays it once the user is there, and
+   asks `present` whether the tab is still in front. */
 
 // Chrome may freeze a tab left behind, and a frozen page answers nothing. The
 // auto review has it hold the same lock a fill does, for the whole run.
@@ -726,29 +725,14 @@ function alePresent() {
   return { hidden: document.hidden };
 }
 
-function aleStopRoll() {
-  clearInterval(aleRoll);
-  aleRoll = null;
-}
-
-async function aleShow({ issue, runs, file, ms = 0, stop }) {
-  aleStopRoll();
-  if (stop) return;
+async function aleShow({ issue, runs, file }) {
   if (busy) throw new Error('The page is being read or filled.');
-  if (!aleWatched) {
-    // A click or a scroll of the user's: they go on at their own pace.
-    aleWatched = true;
-    for (const e of ['pointerdown', 'wheel', 'touchstart']) {
-      window.addEventListener(e, (ev) => { if (ev.isTrusted) aleStopRoll(); }, { capture: true, passive: true });
-    }
-  }
   let el;
-  let inner = null; // what scrolls: the file's own box, else the page
   if (file) {
-    el = document.querySelector('#materials');
-    el.open = true;
+    const box = document.querySelector('#materials');
+    box.open = true;
     if (!await aleShowTab('Files') || !await aleShowFile(file)) throw new Error(`The page did not open ${file}.`);
-    inner = aleWrap();
+    el = box; // with the tabs and the picker at its head
   } else {
     el = runs ? document.querySelector('#runs') : await aleOpen(() => aleIssues()[issue - 1]);
     if (!el) throw new Error(runs ? 'There are no run details on the page.' : `There is no issue ${issue} on the page.`);
@@ -756,21 +740,52 @@ async function aleShow({ issue, runs, file, ms = 0, stop }) {
     await wait(settleMs);
     el.querySelectorAll('details').forEach((d) => { d.open = true; });
   }
-  el.scrollIntoView({ block: 'start' });
-  if (inner) inner.scrollTop = 0;
-  const page = document.scrollingElement;
-  const from = inner ? 0 : page.scrollTop;
-  const far = inner && inner.scrollHeight > inner.clientHeight + 4 ? inner.scrollHeight - inner.clientHeight
-    : Math.max(0, el.getBoundingClientRect().bottom - window.innerHeight);
-  const box = inner && inner.scrollHeight > inner.clientHeight + 4 ? inner : page;
-  const base = box === page ? page.scrollTop : from;
-  if (!ms || !far) return;
-  const start = Date.now();
-  aleRoll = setInterval(() => {
-    const part = Math.min(1, Math.max(0, ((Date.now() - start) / ms - 0.1) / 0.8));
-    box.scrollTop = base + far * part;
-    if (part >= 1) aleStopRoll();
-  }, 100);
+  const top = el.getBoundingClientRect().top;
+  if (top < -2 || top > window.innerHeight * 0.6) el.scrollIntoView({ block: 'start' });
+}
+
+// "Leave site? Changes you made may not be saved." is Chrome's own box, and no
+// script can press its buttons. The page brings it up on the first Confirm and
+// submit, by going elsewhere with something still unsaved: Leave loses the
+// answers, Cancel keeps them, and submitting again then works (the user's own
+// finding). So while a review is being submitted, a move that would bring the
+// box up is called off, which is what Cancel does. Chrome tells of the move
+// before it asks. Should the box come up all the same, Cancel is the user's to
+// press, and the submitting goes on from there.
+let aleGuard = null;    // { blocked } while a review is being submitted
+let aleProbing = false;
+let aleLeaving = false; // the review is in: nothing is left to lose
+
+// Whether the page would ask before being left: its own handlers are asked.
+function aleWouldAsk() {
+  const e = document.createEvent('BeforeUnloadEvent');
+  e.initEvent('beforeunload', false, true);
+  aleProbing = true;
+  try { window.dispatchEvent(e); } finally { aleProbing = false; }
+  return e.defaultPrevented || !!e.returnValue;
+}
+
+window.navigation?.addEventListener('navigate', (e) => {
+  if (!aleGuard || !e.cancelable || e.hashChange || e.destination?.sameDocument) return;
+  if (!aleWouldAsk()) return;
+  e.preventDefault();
+  aleGuard.blocked = true;
+});
+window.addEventListener('beforeunload', (e) => {
+  if (aleProbing) return;
+  if (aleLeaving) e.stopImmediatePropagation();
+  else if (aleGuard && aleWouldAsk()) aleGuard.blocked = true;
+}, true);
+
+// "Go to dashboard", shown once a review is in.
+const aleDashboard = () => Array.from(document.querySelectorAll('button, a[href], [role="button"]'))
+  .find((b) => isVisible(b) && !b.disabled && /^(go|return|back) to (the |my )?dashboard\b/i.test(buttonText(b).replace(/^[^a-z]+/i, ''))) || null;
+
+async function aleGoDashboard() {
+  const b = aleDashboard();
+  if (!b) return { pressed: false };
+  setTimeout(() => b.click(), 50); // the answer goes out before the page does
+  return { pressed: true };
 }
 
 function aleState() {
@@ -789,7 +804,8 @@ function aleState() {
 // buttons and checkbox, with its options by their wording.
 function aleReportChoices(d) {
   const label = (x) => oneLine(x.closest('label')?.textContent
-    || (x.id && d.querySelector(`label[for="${CSS.escape(x.id)}"]`)?.textContent) || x.getAttribute('aria-label') || x.value);
+    || (x.id && d.querySelector(`label[for="${CSS.escape(x.id)}"]`)?.textContent) || x.getAttribute('aria-label')
+    || (x.type === 'checkbox' && x.parentElement !== d && x.parentElement.textContent) || x.value);
   const out = [];
   const groups = new Map();
   for (const r of d.querySelectorAll('input[type="radio"]')) groups.set(r.name, [...(groups.get(r.name) || []), r]);
@@ -826,57 +842,137 @@ async function aleSubmit({ recommendation, check = '', share = false } = {}) {
   const btn = document.querySelector('[data-do="submit"]');
   if (!btn || btn.disabled) throw new Error('Submit review cannot be pressed.');
   const toast = () => oneLine(document.querySelector('#toast')?.textContent);
-  btn.click();
   const report = () => document.querySelector('dialog[open]');
-  if (!await until(report, { timeout: 8000 })) {
+  const openReport = async () => {
+    document.querySelector('[data-do="submit"]')?.click();
+    if (!await until(report, { timeout: 8000 })) return false;
+    await wait(600);
+    return true;
+  };
+  if (!await openReport()) {
     return { submitted: false, why: 'Submit review was pressed, but no report was seen. Look at the page', toast: toast() };
   }
-  await wait(600);
   const leave = (why) => ({ submitted: false, why, text: aleText(report()), html: report()?.outerHTML || null });
 
   const picker = () => Array.from(report()?.querySelectorAll('select') || [])
     .find((x) => Array.from(x.options).some((o) => /^hold\b/i.test(oneLine(o.textContent))));
   const option = () => Array.from(picker()?.options || [])
     .find((o) => oneLine(o.textContent).toLowerCase().startsWith(recommendation.toLowerCase()));
-  if (!option()) return leave(`the report does not offer "${recommendation}"`);
-  picker().scrollIntoView({ block: 'center' });
-  setDiscrete(picker(), option().value);
-  await wait(500);
-  if (!report() || picker()?.value !== option()?.value) return leave(`the report did not keep "${recommendation}"`);
-
-  if (holding) {
-    const boxes = () => Array.from(report()?.querySelectorAll('textarea, input[type="text"], input:not([type])') || []).filter(isVisible);
-    const box = () => boxes().find((x) => /what should we check/.test(aleHint(x))) || (boxes().length === 1 ? boxes()[0] : null);
-    if (!await until(box, { timeout: 4000 })) return leave('"What should we check?" did not appear');
-    await pasteInto(box(), check.trim(), 50);
-    await wait(400);
-    if (box()?.value.trim() !== check.trim()) return leave('the report did not keep "What should we check?"');
-  }
-
+  const boxes = () => Array.from(report()?.querySelectorAll('textarea, input[type="text"], input:not([type])') || []).filter(isVisible);
+  const box = () => boxes().find((x) => /what should we check/.test(aleHint(x))) || (boxes().length === 1 ? boxes()[0] : null);
   const isShare = (x) => x.box && /comfortable sharing/i.test(x.options[0].text);
   const shareBox = () => aleReportChoices(report()).find(isShare);
-  if (share) {
-    if (!shareBox()) return leave('the "comfortable sharing" box was not found');
-    if (!shareBox().made) shareBox().options[0].pick();
-    await wait(300);
-    if (!shareBox()?.made) return leave('the report did not keep the "comfortable sharing" box');
-  }
-  const open = aleReportChoices(report()).find((x) => !x.made && !isShare(x));
-  if (open) return leave(`the report asks something only you can answer: "${open.options.map((o) => o.text).join(' / ').slice(0, 160)}"`);
+  // With Hold the box is another: "Keep this report on hold until the concern
+  // is resolved." It says what Hold does, so it is ticked with it.
+  const holdBox = () => aleReportChoices(report()).find((x) => x.box && /keep this report on hold/i.test(x.options[0].text));
+  const confirms = () => Array.from(report()?.querySelectorAll('button') || []).filter((b) => isVisible(b) && /^confirm and submit$/i.test(buttonText(b)));
+  const ready = () => confirms().length === 1 && !confirms()[0].disabled && confirms()[0].getAttribute('aria-disabled') !== 'true';
+  // What the page says is wrong, in its own words.
+  const complaint = () => {
+    const el = Array.from(report()?.querySelectorAll('p, small, div, span, [role="alert"]') || [])
+      .find((x) => isVisible(x) && !x.querySelector('p, div, select, textarea, button') && /^(choose|please|explain|check|tick|select)\b.*\b(recommendation|hold|box|confirm\w*)\b/i.test(oneLine(x.textContent)));
+    return el ? oneLine(el.textContent).slice(0, 200) : '';
+  };
+  const tick = async (get, again) => {
+    if (again && get()?.made) { get().options[0].pick(); await wait(300); } // taken off, and put back
+    if (get() && !get().made) get().options[0].pick();
+    await wait(400);
+    return !!get()?.made;
+  };
 
-  const go = Array.from(report().querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled && /^confirm and submit$/i.test(buttonText(b)));
-  if (go.length !== 1) return leave('"Confirm and submit" was not found, or cannot be pressed');
+  // The report filled in, top to bottom. `again`: every control is told of its
+  // value once more, for a page that has not taken note of one; the text is
+  // typed then, not pasted. Says what went wrong, or nothing.
+  const fillIn = async (again) => {
+    if (!option()) return `the report does not offer "${recommendation}"`;
+    picker().scrollIntoView({ block: 'center' });
+    if (again) nativeSet(picker(), '');
+    setDiscrete(picker(), option().value);
+    await wait(500);
+    if (!report() || picker()?.value !== option()?.value) return `the report did not keep "${recommendation}"`;
+
+    if (holding) {
+      if (!await until(box, { timeout: 4000 })) return '"What should we check?" did not appear';
+      if (again) { await clearField(box(), 20); await typeInto(box(), check.trim(), 5); } else await pasteInto(box(), check.trim(), 50);
+      await wait(400);
+      if (box()?.value.trim() !== check.trim()) return 'the report did not keep "What should we check?"';
+    }
+    if (share) {
+      if (!shareBox()) return 'the "comfortable sharing" box was not found';
+      if (!await tick(shareBox, again)) return 'the report did not keep the "comfortable sharing" box';
+    }
+    if (holding && await until(holdBox, { timeout: 1500 }) && !await tick(holdBox, again)) {
+      return 'the report did not keep the "Keep this report on hold" box';
+    }
+    const open = aleReportChoices(report()).find((x) => !x.made && !isShare(x));
+    if (open) return `the report asks something only you can answer: "${open.options.map((o) => o.text).join(' / ').slice(0, 160)}"`;
+    return null;
+  };
+
+  // Sent when the page has gone on from the task, offers the way to the
+  // dashboard, or its notice says so. The report's own words prove nothing: a
+  // finding may well say "submitted".
   const before = toast();
-  go[0].click();
-  // Sent when the page has gone on from the task, or its notice says so. The
-  // report's own words prove nothing: a finding may well say "submitted".
-  const sent = () => !isAlePage() || (toast() !== before && /\bsubmitted\b/i.test(toast()) && !/\b(not|could|fail)/i.test(toast()));
-  for (let look = 0; look < 40; look++) {
-    if (await until(sent, { timeout: 500, step: 100 })) return { submitted: true };
-    if (report()) await aleDialog(); // "Leave or continue?" on the way out
+  const hadDashboard = !!aleDashboard();
+  const sent = () => !isAlePage() || (!hadDashboard && !!aleDashboard())
+    || (toast() !== before && /\bsubmitted\b/i.test(toast()) && !/\b(not|could|fail)/i.test(toast()));
+  const askShare = () => (shareBox() && !shareBox().made ? '. It may want the "comfortable sharing" box ticked' : '');
+  const saving = () => /\b(saving|unsaved|not saved)\b/i.test(document.querySelector('#saving')?.textContent || '');
+  let why = '';
+  let again = false; // the report was not taken as filled in
+  let stayed = 0;    // times the page was kept from leaving
+  const guard = aleGuard = { blocked: false };
+  try {
+    for (let round = 0; round < 4; round++) {
+      const wrong = await fillIn(again);
+      if (wrong) return leave(wrong);
+      if (confirms().length !== 1) return leave('"Confirm and submit" was not found');
+      // The page may take a moment to allow it, and to save.
+      await until(() => !saving(), { timeout: 8000, step: 100 });
+      if (!await until(ready, { timeout: 5000, step: 100 })) {
+        why = `"Confirm and submit" stays greyed out${complaint() ? `; the page says: "${complaint()}"` : ''}${askShare()}`;
+        if (again) return leave(why);
+        again = true;
+        continue;
+      }
+      guard.blocked = false;
+      confirms()[0].click();
+      // Greyed out after the press, it is on its way: up to a minute and a half.
+      // Still pressable with something the page says is wrong, it was refused.
+      let refused = 0;
+      for (let look = 0; look < 180 && refused < 6 && !guard.blocked; look++) {
+        if (await until(() => sent() || guard.blocked, { timeout: 500, step: 100 }) && sent()) {
+          aleLeaving = true;
+          return { submitted: true, stayed };
+        }
+        if (report()) await aleDialog(); // "Leave or continue?" on the way out
+        refused = ready() && complaint() ? refused + 1 : 0;
+      }
+      if (guard.blocked) {
+        // Kept on the page. Once it has settled, Submit review once more.
+        why = 'the page kept trying to leave with something unsaved';
+        if (++stayed > 2) return leave(why);
+        await wait(1500);
+        if (sent()) { aleLeaving = true; return { submitted: true, stayed }; }
+        await until(() => !saving(), { timeout: 8000, step: 100 });
+        if (report()) {
+          Array.from(report().querySelectorAll('button')).find((b) => /^keep editing$/i.test(buttonText(b)))?.click();
+          await until(() => !report(), { timeout: 3000 });
+        }
+        if (!report() && !await openReport()) return leave(`${why}, and Submit review did not open the report again`);
+        continue;
+      }
+      if (!refused) {
+        return leave(`Confirm and submit was pressed, but the page has not said the review went in${toast() ? ` (it says: ${toast()})` : ''}${askShare()}. Look at the page before pressing it again`);
+      }
+      why = `the page did not accept the report: "${complaint()}"`;
+      if (again) return leave(why);
+      again = true;
+    }
+    return leave(why);
+  } finally {
+    aleGuard = null;
   }
-  return leave(`Confirm and submit was pressed, but the page has not said the review went in${toast() ? ` (it says: ${toast()})` : ''}${
-    shareBox() && !shareBox().made ? '. It may want the "comfortable sharing" box ticked' : ''}. Look at the page`);
 }
 
 // From the homepage: the first Claim on the task list, the prompt it may put
@@ -887,6 +983,7 @@ async function aleClaim() {
     .filter((b) => isVisible(b) && !b.disabled && /^claim(?!ed)\b/i.test(buttonText(b)));
   const prompt = () => document.querySelector('dialog[open]');
   const leave = (why) => ({ claimed: false, why, html: document.body.outerHTML.slice(0, 400000) });
+  aleDashboard()?.click();
   if (isAlePage()) {
     // Submitting is expected to go home by itself; the page's own link if not.
     if (!await until(() => !isAlePage(), { timeout: 8000, step: 200 })) {
@@ -921,7 +1018,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow, present: async () => alePresent(), hold: async (a) => aleHold(a) },
+  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow, present: async () => alePresent(), hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };
