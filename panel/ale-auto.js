@@ -17,7 +17,9 @@
    5. after the wait chosen, the answers go into the page, and are looked at
       again until each one is there;
    6. with "Submit the review" ticked, Submit review is pressed and its report
-      confirmed, with Hold set as the review decided. Unticked, or with
+      confirmed: the review's recommendation (Essential, Helpful or Hold, with
+      what to check), and the "comfortable sharing" box if you ticked its
+      setting. Unticked, or with
       anything left undone, the review stays a draft.
 
    A file edit is attached in the page's editor by the user: an issue whose
@@ -36,6 +38,7 @@
    panel/tbscience-auto.js (its file tools, waits and defaults). */
 
 const ALEA_DECISIONS = ['Approve', 'Reject', 'Ask an expert'];
+const ALEA_RECOMMENDATIONS = ['Essential', 'Helpful', 'Hold'];
 const ALEA_IMAGES = 40;            // most images fetched off the page
 const ALEA_IMAGE_BYTES = 3500000;  // each, under the API's limit once in base64
 const ALEA_DRAFTS = 3;             // the writer's draft and two corrections
@@ -221,7 +224,7 @@ The documents below are the reviewer's own workspace: their standing instruction
 - The page names what this review is to look at. Give that the most care, and still run the four checks.
 - You do steps 2 to 6: read, check, judge, rate. The text is written afterwards from the facts you hand over, so give exact files, lines, values, and a concrete example with the score it gets and the score it should get.
 - Confirm each proposed issue in the current files and each fix against its proposed file change, including whether a correct answer that takes another approach still passes.
-- If a fix is right in substance but its explanation is wrong or unclear, decide Approve and say what to change in fix_problem or effect_problem. If the file change itself has to differ, give the corrected change as a unified diff in file_edit; the user attaches it and then decides, so your decision is the one for the fix as you revised it.
+- If a fix is right in substance but its explanation is wrong or misleading, decide Approve and say what to change in fix_problem or effect_problem. Leave wording that is right alone: once an issue is edited, the page can mark its change as pending and in need of testing. If the file change itself has to differ, give the corrected change as a unified diff in file_edit; the user attaches it and then decides, so your decision is the one for the fix as you revised it.
 - Ask an expert only where you cannot settle it from the files. Severity rates the problem if left unfixed, apart from the decision. "No issue" goes only with Reject, "Unsure" only with Ask an expert.
 - Report an additional issue only if it is material and you can point to it in the files. None is a fine answer.
 - Nobody can answer questions. Decide as the evidence best supports and put what the user should look at in please_check.
@@ -269,13 +272,18 @@ function aleaTools() {
         properties: Object.fromEntries(['realism', 'clarity', 'grader', 'undeserved_credit'].map((k) => [k, { type: 'string' }])),
         required: ['realism', 'clarity', 'grader', 'undeserved_credit']
       },
-      hold: {
-        type: 'object', description: 'The guideline\'s Hold rule, taking the approved fixes as made.',
-        properties: { applies: { type: 'boolean' }, reason: { type: 'string' } }, required: ['applies', 'reason']
+      recommendation: {
+        type: 'object', description: 'The final check: what should the authors do before using this task?',
+        properties: {
+          choice: { type: 'string', enum: ALEA_RECOMMENDATIONS, description: 'Hold: something still needs checking, or the guideline\'s Hold rule applies, whatever the severity. Essential: fix before using the task. Helpful: the task could ship without these changes.' },
+          reason: str('Why.'),
+          check: orNull('For Hold: what the review team should check, and in which files. Null otherwise.')
+        },
+        required: ['choice', 'reason', 'check']
       },
       please_check: { type: 'array', items: { type: 'string' } }
     },
-    required: ['issues', 'additional', 'four_checks', 'hold', 'please_check']
+    required: ['issues', 'additional', 'four_checks', 'recommendation', 'please_check']
   };
   return [
     { name: 'list_files', description: 'List the task files.', input_schema: { type: 'object', properties: { under: str('Only paths starting with this.') } } },
@@ -321,7 +329,8 @@ function aleaCheckReview(r, content) {
   for (const [i, x] of r.additional.entries()) {
     if (!TBA_SEVERITIES.includes(x.severity) || !x.facts || !x.fix_facts || !x.where) return `additional issue ${i + 1} needs where, severity, facts and fix_facts`;
   }
-  if (typeof r.hold?.applies !== 'boolean') return 'say whether Hold applies';
+  if (!ALEA_RECOMMENDATIONS.includes(r.recommendation?.choice)) return `recommendation.choice must be one of ${ALEA_RECOMMENDATIONS.join(', ')}`;
+  if (r.recommendation.choice === 'Hold' && !String(r.recommendation.check || '').trim()) return 'Hold needs recommendation.check: what should be checked';
   return null;
 }
 
@@ -393,7 +402,9 @@ The reviewer's own voice rules follow. They govern every word.
 - description: explains the issue and the decision, and stands on its own.
 - fix and effect: null where the facts give no problem with the current wording. Otherwise the whole new text, close to the original's length.
 - expert_note: for Ask an expert, what was checked, what is still unclear and which files or tests to look at.
-- result: one or two sentences saying whether the task is ready or on Hold, and why.
+- fix says what to change; effect says what that improves. Never the same text in both. These two, and every text for the page, are shown as plain text, so use no backticks in them.
+- result: one or two sentences giving the recommendation (Essential, fix before using the task; Helpful, it could ship without these changes; Hold, something still needs checking) and why.
+- hold_check: for Hold, the answer to "What should we check?", with the files to look at. Null otherwise.
 
 Hand the text over by calling write_review.`;
 
@@ -422,9 +433,10 @@ const ALEA_WRITE_TOOL = {
           required: ['title', 'problem', 'fix', 'effect']
         }
       },
-      result: { type: 'string' }
+      result: { type: 'string' },
+      hold_check: { type: ['string', 'null'] }
     },
-    required: ['issues', 'additional', 'result']
+    required: ['issues', 'additional', 'result', 'hold_check']
   }
 };
 
@@ -433,21 +445,29 @@ const ALEA_VOICE = [[/—/, 'em dash'], [/\*\*/, 'bold text'], [/it['’]?s impo
   [/this ensures that/i, 'stock phrase'], [/\b(robust\w*|comprehensive\w*|leverag\w+|crucial\w*|furthermore|overall)\b/i, 'stock word'],
   [/\bnot (just|only)\b[^.]*\bbut\b/i, '"not just X but Y"']];
 
-function aleaCheckWriting(w, review) {
+function aleaCheckWriting(w, review, content) {
   const bad = [];
   const texts = [['result', w.result]];
+  if (review.recommendation.choice === 'Hold') texts.push(['hold_check', w.hold_check]);
+  const same = (a, b) => a && b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
   for (const x of review.issues) {
     const t = (w.issues || []).find((y) => y.n === x.n);
     if (!t) { bad.push(`issue ${x.n} is missing`); continue; }
     texts.push([`issue ${x.n} description`, t.description]);
+    const p = content.issues.find((y) => y.n === x.n) || {};
+    if ((x.fix_problem || x.effect_problem) && same(x.fix_problem ? t.fix : p.fix, x.effect_problem ? t.effect : p.effect)) {
+      bad.push(`issue ${x.n}: fix and effect say the same; effect is what the fix improves`);
+    }
     if (x.fix_problem) texts.push([`issue ${x.n} fix`, t.fix]);
     if (x.effect_problem) texts.push([`issue ${x.n} effect`, t.effect]);
     if (x.expert) texts.push([`issue ${x.n} expert_note`, t.expert_note]);
   }
   if ((w.additional || []).length !== review.additional.length) bad.push(`write ${review.additional.length} additional issue(s)`);
+  (w.additional || []).forEach((x, i) => { if (same(x.fix, x.effect)) bad.push(`additional ${i + 1}: fix and effect say the same`); });
   (w.additional || []).forEach((x, i) => { for (const k of ['title', 'problem', 'fix', 'effect']) texts.push([`additional ${i + 1} ${k}`, x[k]]); });
   for (const [where, text] of texts) {
     if (!String(text || '').trim()) { bad.push(`${where} is empty`); continue; }
+    if (/`/.test(text) && !/description|result/.test(where)) bad.push(`${where}: no backticks, the page shows them as they are`);
     const prose = text.replace(/`[^`]*`/g, '');
     for (const [re, what] of ALEA_VOICE) {
       const m = prose.match(re);
@@ -466,7 +486,7 @@ async function aleaWriteUp(cfg, docs, data, review, usage) {
       return { ...x, title: p.title, where: p.where, original_description: p.description, original_fix: p.fix, original_effect: p.effect };
     }),
     additional: review.additional,
-    hold: review.hold
+    recommendation: review.recommendation
   };
   const messages = [{ role: 'user', content: `<facts>\n${JSON.stringify(facts, null, 2)}\n</facts>\n\nWrite the review text, and hand it over with write_review.` }];
   let bad = ['the writer handed nothing over'];
@@ -482,7 +502,7 @@ async function aleaWriteUp(cfg, docs, data, review, usage) {
     messages.push({ role: 'assistant', content: msg.content });
     const call = msg.content.find((b) => b.type === 'tool_use');
     if (!call) { messages.push({ role: 'user', content: 'Hand the text over by calling write_review.' }); continue; }
-    bad = aleaCheckWriting(call.input || {}, review);
+    bad = aleaCheckWriting(call.input || {}, review, data.content);
     if (!bad.length) return call.input;
     aleaLog(`The draft broke ${bad.length} rule${bad.length === 1 ? '' : 's'}${draft < ALEA_DRAFTS ? '; sent back to the writer' : ''}.`);
     messages.push({
@@ -523,7 +543,8 @@ function aleaAnswers(review, w) {
 const aleaDiff = (e) => (e ? `\n\`${e.path}\`\n\n\`\`\`diff\n${e.diff.trimEnd()}\n\`\`\`\n` : '');
 
 function aleaReviewMd(data, review, w) {
-  const out = [`# ${data.task}`, '', `**Result:** ${review.hold.applies ? 'Hold' : 'ready'}. ${w.result}`, '', '## Proposed issues'];
+  const out = [`# ${data.task}`, '', `**Result:** ${review.recommendation.choice === 'Hold' ? 'Hold' : `ready (${review.recommendation.choice})`}. ${w.result}`,
+    ...(review.recommendation.choice === 'Hold' ? ['', `**What should we check?** ${w.hold_check}`] : []), '', '## Proposed issues'];
   if (!review.issues.length) out.push('', 'None.');
   for (const x of review.issues) {
     const p = data.content.issues.find((y) => y.n === x.n);
@@ -638,10 +659,12 @@ async function aleaTask(cfg, docs) {
   else if (undone.length || !result.state.allDone) aleaLog('Left as a draft: something is still to be done on the page before it can go in.');
   else {
     aleaLog('Pressing Submit review…');
-    submit = await aleaCommand('submit', { hold: review.hold.applies, reason: written.result });
-    aleaLog(submit.submitted ? `Submitted${review.hold.applies ? ', on Hold' : ''}.` : `Not submitted: ${submit.why}.`);
+    submit = await aleaCommand('submit', {
+      recommendation: review.recommendation.choice, check: written.hold_check || '', share: $('aleAutoShare').checked
+    });
+    aleaLog(submit.submitted ? `Submitted as ${review.recommendation.choice}${$('aleAutoShare').checked ? '' : ', with "comfortable sharing" left unticked'}.` : `Not submitted: ${submit.why}.`);
   }
-  if (review.hold.applies && !submit?.submitted) todo.unshift(`Choose Hold at the final check: ${review.hold.reason}`);
+  if (!submit?.submitted) todo.unshift(`At the final check choose ${review.recommendation.choice}${written.hold_check && review.recommendation.choice === 'Hold' ? `, and under "What should we check?": ${written.hold_check}` : `: ${review.recommendation.reason}`}`);
   await keep({ written, answers, todo, fill: { filled: result.filled, requested: result.requested, missed: result.missed }, submit });
   for (const t of todo) aleaLog(`For you: ${t}`);
   return { task: data.task, todo, missed: result.missed.length, submit };
@@ -652,7 +675,7 @@ async function aleaTask(cfg, docs) {
 function aleaSetRunning(on) {
   $('aleAutoStart').textContent = on ? 'Stop auto review' : 'Start auto review';
   $('aleAutoStart').classList.toggle('stop', on);
-  for (const id of ['aleAutoFolder', 'aleAutoKey', 'aleAutoSubmit', 'aleAutoNext']) $(id).disabled = on;
+  for (const id of ['aleAutoFolder', 'aleAutoKey', 'aleAutoSubmit', 'aleAutoShare', 'aleAutoNext']) $(id).disabled = on;
   catchBtn.disabled = on;
   applyBtn.disabled = on;
 }
@@ -737,12 +760,12 @@ $('aleAutoKey').addEventListener('change', async () => {
   slaShowKey();
 });
 
-const ALEA_SETTINGS = [['aleAutoSubmit', 'checked', false], ['aleAutoNext', 'checked', false], ['aleAutoEntry', 'value', 'paste'], ['aleAutoSpeed', 'value', '200'],
+const ALEA_SETTINGS = [['aleAutoSubmit', 'checked', false], ['aleAutoShare', 'checked', false], ['aleAutoNext', 'checked', false], ['aleAutoEntry', 'value', 'paste'], ['aleAutoSpeed', 'value', '200'],
   ['aleAutoFill', 'value', '540-660'], ['aleAutoFillFrom', 'value', '60'], ['aleAutoFillTo', 'value', '70']];
 for (const [id, prop] of ALEA_SETTINGS) $(id).addEventListener('change', () => chrome.storage.local.set({ [id]: $(id)[prop] }));
 $('aleAutoFill').addEventListener('change', () => tbaShowCustom('ale'));
 // The next task follows a submitted one, so the box counts only with Submit on.
-const aleaShowNext = () => { $('aleAutoNextRow').hidden = !$('aleAutoSubmit').checked; if ($('aleAutoNextRow').hidden) $('aleAutoNext').checked = false; };
+const aleaShowNext = () => { $('aleAutoShareRow').hidden = $('aleAutoNextRow').hidden = !$('aleAutoSubmit').checked; if ($('aleAutoNextRow').hidden) $('aleAutoNext').checked = false; };
 $('aleAutoSubmit').addEventListener('change', aleaShowNext);
 
 (async () => {

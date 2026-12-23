@@ -15,7 +15,7 @@
    Only a page with nothing answered has been seen. Not seen, and so handled
    by what each control says it is, or left to the user: the "+ Add issue and
    fix" form, the file editor behind "Suggest file edit", and what Submit
-   review shows. Nothing here attaches a file edit or returns a task, and a
+   review shows beyond the user's screenshots. Nothing here attaches a file edit or returns a task, and a
    submission is confirmed only when asked for (aleSubmit).
 
    The page may draw an issue again after any answer, so an issue is looked up
@@ -673,60 +673,71 @@ function aleReportChoices(d) {
   return out;
 }
 
-// Submit review shows the report first, to be confirmed. The report has not
-// been seen, so it is confirmed only when everything it asks is understood:
-// Hold, which is set as the review decided, and one button that confirms. A
-// box to tick that is not Hold is a statement by the reviewer, and is theirs
-// to make. Anything else leaves the report open, with the reason.
-async function aleSubmit({ hold = false, reason = '' } = {}) {
+// Submit review opens "Quick check before submitting": the report, then "What
+// should the authors do before using this task?" (Essential, Helpful or Hold;
+// Hold opens "What should we check?"), a box saying the reviewer is
+// comfortable sharing the findings, and Confirm and submit. Known from the
+// user's screenshots, not its markup, so each is found by its wording. The
+// box is the reviewer's own statement: ticked only when `share` says so.
+// Anything else the report asks leaves it open, with the reason.
+async function aleSubmit({ recommendation, check = '', share = false } = {}) {
   const s = aleState();
   if (!s.allDone) throw new Error('Not every issue is answered yet.');
+  if (!/^(essential|helpful|hold)$/i.test(recommendation || '')) throw new Error('The recommendation must be Essential, Helpful or Hold.');
+  const holding = /^hold$/i.test(recommendation);
+  if (holding && !check.trim()) throw new Error('Hold needs what should be checked.');
   aleCheckDialog();
   const btn = document.querySelector('[data-do="submit"]');
   if (!btn || btn.disabled) throw new Error('Submit review cannot be pressed.');
+  const toast = () => oneLine(document.querySelector('#toast')?.textContent);
   btn.click();
   const report = () => document.querySelector('dialog[open]');
   if (!await until(report, { timeout: 8000 })) {
-    return { submitted: false, why: 'Submit review was pressed, but no report was seen. Look at the page', toast: oneLine(document.querySelector('#toast')?.textContent) };
+    return { submitted: false, why: 'Submit review was pressed, but no report was seen. Look at the page', toast: toast() };
   }
   await wait(600);
-  const seen = { text: aleText(report()), html: report().outerHTML };
-  const leave = (why) => ({ submitted: false, why, ...seen });
+  const leave = (why) => ({ submitted: false, why, text: aleText(report()), html: report()?.outerHTML || null });
 
-  const isHold = (o) => /\bhold\b/i.test(o.text) && !/\b(no|not|without|don['’]t)\b/i.test(o.text);
-  const at = aleReportChoices(report()).findIndex((c) => c.options.some(isHold));
-  if (hold && at < 0) return leave('the review says Hold, and no Hold choice was recognised on the report');
-  if (at >= 0) {
-    const find = () => {
-      const c = aleReportChoices(report())[at];
-      const fits = c?.options.filter((o) => isHold(o) === hold) || [];
-      return { box: c?.box, one: fits.length === 1 ? fits[0] : null };
-    };
-    const { box, one } = find();
-    if (box && !hold) { if (box.checked) return leave('Hold is already ticked, and the review does not ask for it'); } else {
-      if (!one) return leave('it was not clear which choice on the report to make beside Hold');
-      if (!one.on()) one.pick();
-      await wait(400);
-      if (!report() || !find().one?.on()) return leave(`the report did not keep "${one.text}"`);
-    }
+  const picker = () => Array.from(report()?.querySelectorAll('select') || [])
+    .find((x) => Array.from(x.options).some((o) => /^hold\b/i.test(oneLine(o.textContent))));
+  const option = () => Array.from(picker()?.options || [])
+    .find((o) => oneLine(o.textContent).toLowerCase().startsWith(recommendation.toLowerCase()));
+  if (!option()) return leave(`the report does not offer "${recommendation}"`);
+  picker().scrollIntoView({ block: 'center' });
+  setDiscrete(picker(), option().value);
+  await wait(500);
+  if (!report() || picker()?.value !== option()?.value) return leave(`the report did not keep "${recommendation}"`);
+
+  if (holding) {
+    const boxes = () => Array.from(report()?.querySelectorAll('textarea, input[type="text"], input:not([type])') || []).filter(isVisible);
+    const box = () => boxes().find((x) => /what should we check/.test(aleHint(x))) || (boxes().length === 1 ? boxes()[0] : null);
+    if (!await until(box, { timeout: 4000 })) return leave('"What should we check?" did not appear');
+    await pasteInto(box(), check.trim(), 50);
+    await wait(400);
+    if (box()?.value.trim() !== check.trim()) return leave('the report did not keep "What should we check?"');
   }
-  if (hold) {
-    const why = Array.from(report().querySelectorAll('textarea')).find((t) => isVisible(t) && !t.value.trim() && /hold|reason|why|note/.test(aleHint(t)));
-    if (why && reason) await pasteInto(why, reason, 50);
+
+  const isShare = (x) => x.box && /comfortable sharing/i.test(x.options[0].text);
+  const shareBox = () => aleReportChoices(report()).find(isShare);
+  if (share) {
+    if (!shareBox()) return leave('the "comfortable sharing" box was not found');
+    if (!shareBox().made) shareBox().options[0].pick();
+    await wait(300);
+    if (!shareBox()?.made) return leave('the report did not keep the "comfortable sharing" box');
   }
-  const open = aleReportChoices(report()).find((c, i) => !c.made && i !== at);
+  const open = aleReportChoices(report()).find((x) => !x.made && !isShare(x));
   if (open) return leave(`the report asks something only you can answer: "${open.options.map((o) => o.text).join(' / ').slice(0, 160)}"`);
-  if (Array.from(report().querySelectorAll('textarea[required], input[required]')).some((x) => isVisible(x) && !x.value.trim())) {
-    return leave('the report has a required box that is still empty');
-  }
-  const go = Array.from(report().querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled
-    && !b.hasAttribute('aria-pressed') && /^(yes, )?(confirm|submit|send)\b/i.test(buttonText(b)));
-  if (go.length !== 1) return leave(go.length ? 'more than one button on the report could be the one that confirms' : 'no button that confirms was recognised on the report');
+
+  const go = Array.from(report().querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled && /^confirm and submit$/i.test(buttonText(b)));
+  if (go.length !== 1) return leave('"Confirm and submit" was not found, or cannot be pressed');
+  const before = toast();
   go[0].click();
-  // Sent when the page says so, or has gone on from the task.
-  const sent = () => !isAlePage() || /\bsubmitted\b/i.test(`${document.querySelector('#toast')?.textContent || ''} ${report()?.textContent || ''}`);
-  if (await until(sent, { timeout: 20000, step: 200 })) return { submitted: true, ...seen };
-  return leave(`"${buttonText(go[0])}" was pressed, but the page has not said the review was submitted. Look at the page`);
+  // Sent when the page has gone on from the task, or its notice says so. The
+  // report's own words prove nothing: a finding may well say "submitted".
+  const sent = () => !isAlePage() || (toast() !== before && /\bsubmitted\b/i.test(toast()) && !/\b(not|could|fail)/i.test(toast()));
+  if (await until(sent, { timeout: 20000, step: 200 })) return { submitted: true };
+  return leave(`Confirm and submit was pressed, but the page has not said the review went in${toast() ? ` (it says: ${toast()})` : ''}${
+    shareBox() && !shareBox().made ? '. It may want the "comfortable sharing" box ticked' : ''}. Look at the page`);
 }
 
 // From the homepage: the first Claim on the task list, the prompt it may put

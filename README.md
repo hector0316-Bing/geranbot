@@ -2010,12 +2010,15 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
 4. `reviews/<task>.md` is written in CLAUDE.md's format (with the time in its
    name if there is one already), and the record into `auto_reviews/`.
 5. After the wait chosen, the answers go into the page.
-6. With **Submit the review** ticked, Submit review is pressed and its report
-   confirmed, with Hold set as the review decided. Unticked (the default), the
-   review stays a draft. It also stays one if any answer did not go in or a
-   file edit is to be attached. The report had not been seen when this was
-   written: if it asks anything beyond Hold, or its confirm button is not
-   plain, it is left open and the log says why.
+6. With **Submit the review** ticked, Submit review is pressed and its **Quick
+   check before submitting** answered: the recommendation the review came to
+   (Essential, Helpful or Hold, with **What should we check?** filled in), then
+   **Confirm and submit**. The box saying you are comfortable sharing the
+   findings with the authors is your own statement, so it is ticked only when
+   the setting under Submit says to. Submit unticked (the default), the review
+   stays a draft. It also stays one if any answer did not go in or a file edit
+   is to be attached. A report that asks anything else is left open, and the
+   log says why.
 7. With **Then claim the next task** ticked too, the run goes back to the
    homepage, presses the first **Claim** on the list, and starts again at 1,
    until no task has one. It can also be started on the homepage. A review left
@@ -2026,7 +2029,7 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
 
 **Left to you**, and listed in the log as "For you": attaching a file edit
 (an issue that needs one gets its severity but no decision, since the decision
-is on the fix as revised), any statement the report asks you to tick, and
+is on the fix as revised), anything else the report asks, and
 the check-in after a claim. This project has no blank-space clicks between fields.
 
 ## Notes on the page it drives
