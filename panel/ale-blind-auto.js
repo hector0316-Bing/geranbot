@@ -11,15 +11,19 @@
       the voice gate, and is then held against the facts by the review model,
       as CLAUDE.md asks;
    4. the filled form goes into reviews/, the full record into auto_reviews/;
-   5. the answers go into the page, and are read back.
+   5. after the wait chosen, the answers go into the page, are read back, and
+      Save draft is pressed;
+   6. with "Submit the assessment" ticked, Submit assessment is pressed and its
+      confirmation answered with Send. Unticked, or with anything not written,
+      not saved or in doubt, it stays a draft.
 
-   Submit assessment is never pressed, and no next task is opened. Nothing is
-   run: CLAUDE.md's step 4 needs a shell, so the text says what comes from
+   No next task is opened. Nothing is run: CLAUDE.md's step 4 needs a shell, so the text says what comes from
    reading.
 
    Needs panel/core.js, panel/ale-blind.js, panel/main.js,
    panel/suitelife-auto.js (its API, .env and folder helpers),
-   panel/tbscience-auto.js (its file tools and defaults) and panel/ale-auto.js
+   panel/tbscience-auto.js (its file tools, waits and defaults),
+   panel/tbscience-blind.js (tbbArmConfirm) and panel/ale-auto.js
    (its beep, image reading, sentence count and paragraphs). */
 
 const ALBA_DECISIONS = ['Issue', 'No issue', 'Unsure'];
@@ -54,9 +58,10 @@ function albaRender() {
   $('tabAuto').classList.add('auto-running');
   const box = $('albAutoRun');
   box.hidden = sessionTabId !== run.tabId;
-  box.className = 'auto-run';
+  box.className = `auto-run${run.wait ? ' waiting' : ''}`;
   $('albAutoRunText').textContent = $('albAutoRunText').title = run.page || run.step.text;
-  $('albAutoRunTime').textContent = tbaFor(Date.now() - run.step.since);
+  $('albAutoRunTime').textContent = run.wait
+    ? `${tbaFor(run.wait - Date.now())} left, until ${new Date(run.wait).toTimeString().slice(0, 5)}` : tbaFor(Date.now() - run.step.since);
 }
 
 // Once a second: the clock, and what the page says it is on. The site asks
@@ -455,6 +460,47 @@ function albaReviewMd(data, review, answers) {
   return `${out.join('\n')}\n`;
 }
 
+/* ---------- the wait, and submitting ---------- */
+
+async function albaWaitForFill() {
+  const run = albRun;
+  const [lo, hi] = tbaFillRange('alb', '540-660');
+  const ms = Math.round((lo + Math.random() * (Math.max(hi, lo) - lo)) * 1000);
+  if (!ms) return;
+  albaLog(`Waiting ${tbaFor(ms)} before filling the page. Fill now goes on at once; Stop keeps the page as it is.`);
+  run.wait = Date.now() + ms;
+  run.fillNow = false;
+  $('albWait').hidden = false;
+  try {
+    while (!run.fillNow && Date.now() < run.wait) await slaSleep(Math.min(500, Math.max(1, run.wait - Date.now())), run.abort.signal);
+  } finally {
+    run.wait = null;
+    $('albWait').hidden = true;
+  }
+}
+
+// The page may be gone before it answers: one that no longer shows this task
+// has taken the assessment.
+async function albaSubmit(number) {
+  albaCheckStop();
+  const { tabId } = albRun;
+  // Only if the page asks through the browser's own confirm() rather than a box.
+  try { await tbbArmConfirm(tabId, 2); } catch { /* a box on the page needs none of it */ }
+  return albaOnPage(async () => {
+    try {
+      // Not through send(): after a page that went, it would send this again.
+      const res = await chrome.tabs.sendMessage(tabId, { type: 'COMMAND', name: 'submit', args: {}, options: { project: 'aleblind' } });
+      if (!res) throw new Error('No response');
+      return res.ok ? res.result : { submitted: false, why: res.error };
+    } catch {
+      await slaSleep(3000, albRun.abort.signal);
+      const s = await albaCommand('state').catch(() => null);
+      return s && (!s.aleblind || s.number !== number || !s.canFill) ? { submitted: true }
+        : { submitted: false, why: 'the page loaded afresh, and it is not clear that the assessment went in. Look at it' };
+    }
+  });
+}
+
 /* ---------- the task ---------- */
 
 async function albaTask(cfg, docs) {
@@ -501,7 +547,9 @@ async function albaTask(cfg, docs) {
   albaLog(`Wrote ${reviewPath}. Tokens: ${slaTokens(usage)}.`);
   if (mine()) { editor.value = JSON.stringify({ answers }, null, 2); save(); }
 
-  // The review took a while: the same task, with nothing typed meanwhile?
+  await albaWaitForFill();
+
+  // That took a while: the same task, with nothing typed meanwhile?
   await albaClear();
   const now = await albaCommand('state');
   if (!now.aleblind || now.number !== c.number || now.task !== data.task) throw new Error(`The tab no longer shows ${data.task}, so nothing was filled. The answers are in ${reviewPath}.`);
@@ -514,7 +562,7 @@ async function albaTask(cfg, docs) {
       try {
         return await albaOnPage(async () => (await send({
           type: 'APPLY', data: { answers },
-          options: { project: 'aleblind', speed: Number($('speed').value), entry: $('entry').value, gap: Number($('gap').value) }
+          options: { project: 'aleblind', speed: tbaSpeed('alb'), entry: $('albAutoEntry').value, gap: Number($('gap').value) }
         }, run.tabId)).result);
       } catch (e) {
         // Once answered it goes on: what is already written is left alone.
@@ -529,12 +577,24 @@ async function albaTask(cfg, docs) {
     result = await fill();
   }
   albaLog(PROJECTS.aleblind.applyStatus(result).msg);
-  const todo = [...result.missed.map((m) => `Not written: ${m}.`), ...result.warnings,
+  // What stands in the way of submitting, then what is only worth a look.
+  const undone = [...result.missed.map((m) => `Not written: ${m}.`), ...result.warnings,
     ...(written.compared ? [] : ['The text could not be compared with the facts. Read it against the review file.']),
-    ...written.differ.map((x) => `The text may differ from the facts: ${x}`), ...review.please_check];
-  await keep({ written, answers, todo, fill: { filled: result.filled, requested: result.requested, missed: result.missed } });
+    ...written.differ.map((x) => `The text may differ from the facts: ${x}`)];
+  const todo = [...undone, ...review.please_check];
+
+  let submit = null;
+  if (!$('albAutoSubmit').checked) albaLog('Left as a draft: "Submit the assessment" is unticked.');
+  else if (undone.length || !result.state.answered) albaLog('Left as a draft: something is to be looked at before it can go in.');
+  else {
+    await albaClear();
+    albaLog('Pressing Submit assessment…');
+    submit = await albaSubmit(c.number);
+    albaLog(submit.submitted ? `Submitted.${submit.pressed ? ` The confirmation was answered with "${submit.pressed}".` : ''}` : `Not submitted: ${submit.why}.`);
+  }
+  await keep({ written, answers, todo, fill: { filled: result.filled, requested: result.requested, missed: result.missed }, submit });
   for (const t of todo) albaLog(`For you: ${t}`);
-  return { task: data.task, todo, missed: result.missed.length };
+  return { task: data.task, todo, missed: result.missed.length, submit };
 }
 
 /* ---------- its controls ---------- */
@@ -542,7 +602,7 @@ async function albaTask(cfg, docs) {
 function albaSetRunning(on) {
   $('albAutoStart').textContent = on ? 'Stop auto review' : 'Start auto review';
   $('albAutoStart').classList.toggle('stop', on);
-  for (const id of ['albAutoFolder', 'albAutoKey']) $(id).disabled = on;
+  for (const id of ['albAutoFolder', 'albAutoKey', 'albAutoSubmit']) $(id).disabled = on;
   catchBtn.disabled = on;
   applyBtn.disabled = on;
 }
@@ -555,7 +615,7 @@ async function albaStart() {
     return setStatus('The workspace folder needs leave to be written to.', 'err');
   }
   const run = albRun = {
-    tabId: sessionTabId, abort: new AbortController(), log: [], ticks: 0, asked: null, onPage: false, page: null,
+    tabId: sessionTabId, abort: new AbortController(), log: [], ticks: 0, asked: null, wait: null, onPage: false, page: null,
     step: { text: 'Starting…', since: Date.now() }
   };
   albaSetRunning(true);
@@ -565,7 +625,7 @@ async function albaStart() {
   try {
     const r = await albaTask(await albaConfig(), await albaDocs());
     const n = r.todo.length;
-    ending = [r.missed ? 'err' : 'ok', `${r.task} reviewed and filled in. Read it, then press Submit assessment yourself.${n ? ` ${n} thing${n === 1 ? '' : 's'} to look at, in the log.` : ''}`];
+    ending = [r.missed || (r.submit && !r.submit.submitted) ? 'err' : 'ok', `${r.task} reviewed and ${r.submit?.submitted ? 'submitted' : 'left as a draft'}.${n ? ` ${n} thing${n === 1 ? '' : 's'} to look at, in the log.` : ''}`];
     albaLog(ending[1]);
   } catch (e) {
     const stopped = e.message === 'Stopped.' || run.abort.signal.aborted;
@@ -618,7 +678,18 @@ $('albAutoKey').addEventListener('change', async () => {
   slaShowKey();
 });
 
+$('albFillNow').addEventListener('click', () => { if (albRun) albRun.fillNow = true; });
+
+const ALBA_SETTINGS = [['albAutoSubmit', 'checked', false], ['albAutoEntry', 'value', 'paste'], ['albAutoSpeed', 'value', '200'],
+  ['albAutoFill', 'value', '540-660'], ['albAutoFillFrom', 'value', '60'], ['albAutoFillTo', 'value', '70']];
+for (const [id, prop] of ALBA_SETTINGS) $(id).addEventListener('change', () => chrome.storage.local.set({ [id]: $(id)[prop] }));
+$('albAutoFill').addEventListener('change', () => tbaShowCustom('alb'));
+
 (async () => {
+  for (const [id, prop, fallback] of ALBA_SETTINGS) {
+    try { $(id)[prop] = (await chrome.storage.local.get(id))[id] ?? fallback; } catch { /* the default stands */ }
+  }
+  tbaShowCustom('alb');
   try { albFolder = (await slaStored(undefined, 'aleBlindWorkspace')) || null; } catch { albFolder = null; }
   albaShowFolder();
   albaShowKey();

@@ -634,9 +634,9 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
 }
 
 .auto .check { margin: 0 0 8px; }
-#tbAuto .check, #tbbAuto .check, #aleAuto .check { display: flex; align-items: flex-start; gap: 6px; }
+#tbAuto .check, #tbbAuto .check, #aleAuto .check, #albAuto .check { display: flex; align-items: flex-start; gap: 6px; }
 #aleAuto .check[hidden] { display: none; }
-#tbAuto .check input, #tbbAuto .check input, #aleAuto .check input { margin-top: 2px; flex: none; }
+#tbAuto .check input, #tbbAuto .check input, #aleAuto .check input, #albAuto .check input { margin-top: 2px; flex: none; }
 .auto-start { width: 100%; }
 
 /* "Custom…" wait: from - to, in minutes. */
@@ -798,4 +798,4 @@ button.tab[aria-selected="true"].auto-running::after { background: var(--accent-
 .auto-look { flex: none; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .auto-look-note { margin: 0 0 6px; max-height: 110px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .auto-look-row { display: flex; gap: 12px; }
-#aleLookFill { margin-left: auto; }
+#aleLookFill, #albFillNow { margin-left: auto; }

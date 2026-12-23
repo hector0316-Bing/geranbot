@@ -10,11 +10,12 @@
    answered: how the form looks once sent, and the page before the task is
    claimed, are not known.
 
-   Nothing here presses Submit assessment or Return to pool, or answers "Still
-   working on this question?", which only the reviewer can.
+   Submit assessment is pressed only when asked for (albSubmit). Nothing here
+   presses Return to pool, or answers "Still working on this question?", which
+   only the reviewer can.
 
-   Needs core.js, and ale.js for aleText, aleCode, aleOption, aleDialog and
-   aleHold. */
+   Needs core.js, and ale.js for aleText, aleCode, aleOption, aleDialog,
+   aleReportChoices, aleDashboard and aleHold. */
 
 const ALB_DECISIONS = ['Issue', 'No issue', 'Unsure'];
 const ALB_SEVERITIES = ['High', 'Medium', 'Low'];
@@ -251,6 +252,8 @@ function albNormalize(input) {
   return { a, decision, unknown };
 }
 
+const albSaved = () => /^\s*(draft |all changes )?saved\b/i.test(document.querySelector('#inv-state')?.textContent || '');
+
 async function applyAlb(input, options = {}) {
   if (busy) throw new Error('Already typing. Press Stop first.');
   if (!isAlbPage()) throw new Error('This does not look like an ALE investigation page.');
@@ -326,14 +329,15 @@ async function applyAlb(input, options = {}) {
       if (albValue(key).replace(/\r\n?/g, '\n') !== want) missed.push(`"${key}" - the page did not keep it`);
     }
 
-    // It reads "Saved" before anything is written too, so it is given a
-    // moment to notice; Save draft is there for when it does not say so.
-    const saved = () => /^\s*(draft |all changes )?saved\b/i.test(document.querySelector('#inv-state')?.textContent || '');
-    await wait(1200);
-    if (!await until(saved, { timeout: 5000, step: 100 })) {
-      document.querySelector('#inv-save')?.click();
-      if (!await until(saved, { timeout: 6000, step: 100 })) warnings.push('The page has not said "Saved". Press Save draft before leaving it.');
-    }
+    // Save draft, whatever the page has saved by itself. It reads "Saved"
+    // before anything is written too, so it is given a moment to notice.
+    checkCancelled();
+    await wait(600);
+    const save = document.querySelector('#inv-save');
+    save?.scrollIntoView({ block: 'center' });
+    save?.click();
+    await wait(800);
+    if (!await until(albSaved, { timeout: 10000, step: 100 })) warnings.push('The page has not said "Saved". Press Save draft before leaving it.');
     const says = oneLine(document.querySelector('#inv-feedback')?.textContent);
     if (says) warnings.push(`The page says: ${says}`);
   } finally {
@@ -348,13 +352,68 @@ async function applyAlb(input, options = {}) {
   };
 }
 
+/* ---------- submitting ----------
+   Submit assessment, then the "go ahead?" the page puts up, answered with its
+   Send button. The user described that box; its markup has not been seen, so
+   the button is known by its words, and a box that asks anything more is left
+   open. Should it be the browser's own confirm() instead, the panel has it
+   answered OK beforehand (tbbArmConfirm). Pressed once, never again: a second
+   press could send twice. */
+const ALB_SEND = [/^(yes,? )?send\b/i, /^(yes,? )?submit\b/i, /^(yes\b|confirm\b|ok$|proceed\b|continue$)/i];
+
+async function albSubmit() {
+  if (busy) throw new Error('Already working. Press Stop first.');
+  const s = albState();
+  if (!s.canFill || !s.answered || !albValue('severity') && s.answers.decision !== 'No issue') throw new Error('The assessment is not filled in yet.');
+  const d = await aleDialog();
+  if (d.open) throw new Error(`The page is asking something, which is left to you: "${d.text}"`);
+  const btn = albForm().querySelector('button[type="submit"]');
+  if (!btn || btn.disabled) throw new Error('Submit assessment cannot be pressed.');
+  if (!albForm().checkValidity()) throw new Error('The page does not take the form as complete.');
+
+  const box = () => Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')).find(isVisible) || null;
+  const says = () => [document.querySelector('#inv-feedback'), document.querySelector('#toast')].map((x) => oneLine(x?.textContent)).filter(Boolean).join(' ');
+  const native = () => document.documentElement.getAttribute('data-cc-dialog') || '';
+  const before = says();
+  const hadDashboard = !!aleDashboard();
+  const failed = () => says() !== before && /\b(not|could|fail\w*|error|unable|try again|required)\b/i.test(says());
+  const sent = () => !isAlbPage() || albHead().number !== s.number || (!box() && !albState().canFill && !failed())
+    || (!hadDashboard && !!aleDashboard())
+    || (!failed() && ((says() !== before && /\b(submitted|sent|thank)/i.test(says())) || /\bsubmitted\b/i.test(document.querySelector('#inv-state')?.textContent || '')));
+  const leave = (why) => ({ submitted: false, why, says: says(), html: box()?.outerHTML || null });
+
+  document.documentElement.removeAttribute('data-cc-dialog');
+  btn.scrollIntoView({ block: 'center' });
+  await wait(500);
+  btn.click();
+  await until(() => box() || native() || sent() || failed(), { timeout: 10000, step: 100 });
+  let pressed = native() ? 'OK' : null;
+  if (box()) {
+    await wait(600);
+    const asks = aleText(box()).replace(/\s+/g, ' ').slice(0, 300);
+    if (box().id === 'inv-check' || ALE_THERE.test(asks)) return leave(`the page is checking that you are there: "${asks}"`);
+    if (aleReportChoices(box()).some((c) => !c.made)) return leave(`the confirmation asks something only you can answer: "${asks}"`);
+    const buttons = Array.from(box().querySelectorAll('button, [role="button"], input[type="submit"]')).filter((b) => isVisible(b) && !b.disabled);
+    const word = (b) => buttonText(b) || oneLine(b.value);
+    const go = ALB_SEND.map((re) => buttons.filter((b) => re.test(word(b)))).find((x) => x.length);
+    if (go?.length !== 1) return leave(`it was not clear which button of the confirmation sends it: "${asks}"`);
+    pressed = word(go[0]);
+    go[0].click();
+  }
+  const done = await until(() => sent() || failed(), { timeout: 60000, step: 200 });
+  if (done && !failed()) return { submitted: true, pressed };
+  if (failed()) return leave(`the page says: "${says()}"`);
+  return leave(pressed ? `"${pressed}" was pressed, but the page has not said the assessment went in. Look at the page before pressing it again`
+    : 'Submit assessment was pressed, but no confirmation was seen. Look at the page');
+}
+
 /* ---------- registration ---------- */
 
 PAGE_PROJECTS.aleblind = {
   detect: () => (isAlbPage() ? 'its question and assessment form' : null),
   read: readAlb,
   apply: applyAlb,
-  commands: { state: async () => albState(), image: albImage, dialog: aleDialog, hold: async (a) => aleHold(a) },
+  commands: { state: async () => albState(), image: albImage, submit: albSubmit, dialog: aleDialog, hold: async (a) => aleHold(a) },
   ping: () => {
     const s = albState();
     return { aleblind: s.aleblind ? { task: s.task, number: s.number, answered: s.answered } : null };

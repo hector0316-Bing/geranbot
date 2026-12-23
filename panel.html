@@ -827,11 +827,57 @@
                placeholder="sk-ant-…  (empty: the key in .env is used)">
       </label>
       <p id="albAutoKeyHint" class="hint"></p>
+      <label class="check">
+        <input type="checkbox" id="albAutoSubmit">
+        Submit the assessment once it is filled in and saved, and press Send on its confirmation (unticked: leave it as a draft)
+      </label>
       <p class="hint">Reads the question and every task file, reviews them, writes the review to
-        reviews/, and fills in the assessment, at the Input tab's Entry, Pace and Gap. It does
-        this task only. Read the answers, then press Submit assessment yourself.</p>
+        reviews/, fills in the assessment and presses Save draft. It does this task only.</p>
+      <label class="auto-next">
+        Enter the answers
+        <select id="albAutoEntry" title="How each answer goes into the page, as Entry on the Input tab does it. The typing speed is set below, the pause between answers is the Input tab's Gap.">
+          <option value="paste" selected>Paste per field</option>
+          <option value="type">Type per key</option>
+        </select>
+      </label>
+      <label class="auto-next">
+        Typing speed
+        <select id="albAutoSpeed" title="How fast the answers go in: with Type per key, the pace of each key; with Paste per field, the beat around each field.">
+          <option value="120">Fast</option>
+          <option value="200" selected>Human</option>
+          <option value="280">Careful</option>
+          <option value="360">Unhurried</option>
+          <option value="480">Slow</option>
+        </select>
+      </label>
+      <label class="auto-next">
+        Fill the page after
+        <select id="albAutoFill" title="Once the review is written, how long to wait before the answers go into the page. Each wait is a random length within the range; Custom takes your own range in minutes.">
+          <option value="0-0">no wait</option>
+          <option value="120-180">2 – 3 min</option>
+          <option value="270-330">about 5 min</option>
+          <option value="540-660" selected>about 10 min</option>
+          <option value="1140-1260">about 20 min</option>
+          <option value="1680-1920">about 30 min</option>
+          <option value="3300-3900">about 1 hour</option>
+          <option value="6900-7500">about 2 hours</option>
+          <option value="10500-11100">about 3 hours</option>
+          <option value="custom">Custom…</option>
+        </select>
+      </label>
+      <div id="albAutoFillCustom" class="auto-custom" hidden>
+        from <input type="number" id="albAutoFillFrom" min="0" max="1440" step="1" value="60" aria-label="Shortest wait, in minutes">
+        to <input type="number" id="albAutoFillTo" min="0" max="1440" step="1" value="70" aria-label="Longest wait, in minutes">
+        min
+      </div>
       <button id="albAutoStart" class="primary auto-start" type="button">Start auto review</button>
       <div class="auto-dock">
+        <div id="albWait" class="auto-look" hidden>
+          <div class="auto-look-row">
+            <span>The answers are ready.</span>
+            <button id="albFillNow" class="link" type="button">Fill now</button>
+          </div>
+        </div>
         <div id="albAutoRun" class="auto-run" role="status" hidden>
           <span class="auto-spin" aria-hidden="true"></span>
           <span id="albAutoRunText" class="auto-run-text"></span>

@@ -58,7 +58,7 @@ decide (Unsure). Anything left out or null is left alone on the page.`,
   },
 
   applyStatus(r) {
-    let msg = `Wrote ${r.filled} of ${r.requested} answers. Submit assessment is left to you.`;
+    let msg = `Wrote ${r.filled} of ${r.requested} answers and pressed Save draft.`;
     if (r.missed.length) msg += `\nNot written:\n${r.missed.join('\n')}`;
     for (const w of r.warnings) msg += `\n${w}`;
     if (r.unknownKeys.length) msg += `\nNot a field of this form: ${r.unknownKeys.join(', ')}`;

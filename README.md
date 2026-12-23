@@ -2115,8 +2115,8 @@ The decision is Issue, No issue or Unsure, and is written first, since the page
 keeps the severity greyed out until then. Severity is High, Medium or Low, and
 is left out with No issue. `reason` needs 30 characters. `fix` is the last box,
 whose label follows the decision: the smallest change, further notes, or what
-else would help you decide. Each answer is read back, and Save draft is pressed
-if the page does not say "Saved" by itself.
+else would help you decide. Each answer is read back, and **Save draft** is
+pressed at the end.
 
 ### Auto review
 
@@ -2135,12 +2135,18 @@ code is in [panel/ale-blind-auto.js](panel/ale-blind-auto.js).
    four times. A difference still there after that is listed in the log.
 4. The filled form goes into `reviews/<number>_<task>.md` (with the time in its
    name if there is one already), the record into `auto_reviews/`.
-5. The answers go into the page at the Input tab's Entry, Pace and Gap, with no
-   wait before. If the form was changed during the review, or the tab shows
-   another task, nothing is written.
+5. After the wait chosen (**Fill the page after**; **Fill now** ends it early)
+   the answers go into the page, with the **Enter the answers** and **Typing
+   speed** chosen there and the Input tab's Gap, and **Save draft** is pressed.
+   If the form was changed meanwhile, or the tab shows another task, nothing is
+   written.
+6. With **Submit the assessment** ticked, **Submit assessment** is pressed, and
+   **Send** on the confirmation that follows. It is pressed once only. Unticked
+   (the default) it stays a draft, as it does if an answer did not go in, the
+   page did not say "Saved", or the text may differ from the facts. A
+   confirmation that asks anything more is left open, and the log says why.
 
-**Submit assessment** is yours to press, and no next task is opened. **Return to
-pool** is never pressed. "Still working on this question?" is yours to answer
+No next task is opened. **Return to pool** is never pressed. "Still working on this question?" is yours to answer
 too: it is looked for every 15 s, and the panel beeps.
 
 ## Notes on the page it drives

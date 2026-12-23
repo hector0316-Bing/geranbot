@@ -202,7 +202,7 @@ async function tbbArmConfirm(tabId, minutes = 30) {
         keep.alertTimer = setTimeout(() => { w.alert = keep.alert; delete w.__ccConfirm; }, 15000);
       };
       w.confirm = function (m) {
-        if (/submit|lock|done|complete|final|sure|cannot|can't|change/i.test(String(m))) {
+        if (/submit|send|lock|done|complete|final|sure|cannot|can't|change/i.test(String(m))) {
           said(m);
           restore();
           return true;
