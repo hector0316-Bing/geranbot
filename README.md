@@ -1981,8 +1981,8 @@ Diff tabs, and the file that was open is put back.
       "route": "Coding", "note": "I checked…" }
   ],
   "additional": [
-    { "title": "…", "file": "tests/verify.py:40", "problem": "…",
-      "fix": "…", "effect": "…", "severity": "Medium" }
+    { "problem": "What goes wrong, and in which file", "fix": "…",
+      "effect": "What this improves", "severity": "Medium", "decision": "Approve" }
   ]
 }
 ```
@@ -1990,7 +1990,12 @@ Diff tabs, and the file that was open is put back.
 Severity is High, Medium, Low, No issue or Unsure; the decision Approve,
 Reject or Ask an expert. `"fix"` and `"effect"` reword an issue's fix through
 **Edit fix**, before its decision is pressed. A decision already pressed is
-not pressed again. Each issue is read back once written, and anything the page
+not pressed again. An additional issue follows the page's **New issue** form:
+`problem` (What goes wrong?), `fix`, `effect` (What would this fix improve?),
+`severity`, and `decision`, Approve or Reject, pressed last. The form has no box
+for a title or a file, so the text of the problem names them; a `title` or
+`file` given on its own is put at its head. Until it has a severity and a
+decision the new issue is pending, and the review is not submitted. Each issue is read back once written, and anything the page
 did not keep is reported. A dialog the page opens stops the fill, unless it only
 asks whether to leave.
 
@@ -2006,7 +2011,7 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
 2. The review model reads the files, runs the four checks and judges each
    issue and fix. Nothing is run, and the text says so.
 3. A Sonnet writes the text from those facts under CLAUDE.md's voice rules. A
-   draft that breaks one goes back, at most twice. Any other model is refused.
+   draft that breaks one goes back, at most four times. Any other model is refused.
 4. `reviews/<task>.md` is written in CLAUDE.md's format (with the time in its
    name if there is one already), and the record into `auto_reviews/`.
 5. After the wait chosen, the answers go into the page.
@@ -2014,8 +2019,12 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    check before submitting** answered: the recommendation the review came to
    (Essential, Helpful or Hold, with **What should we check?** filled in), then
    **Confirm and submit**. The box saying you are comfortable sharing the
-   findings with the authors is your own statement, so it is ticked only when
-   the setting under Submit says to. Submit unticked (the default), the review
+   findings with the authors is ticked when the review says they are fit to
+   share: every approved finding and additional issue confirmed in the files,
+   and clear enough to act on. With Hold, with nothing approved or added, or
+   with a doubt about one, it is left unticked. The choice and its reason are in
+   the log and in `reviews/<task>.md`. It goes in as your statement, so untick
+   Submit when you want to look first. Submit unticked (the default), the review
    stays a draft. It also stays one if any answer did not go in or a file edit
    is to be attached. A report that asks anything else is left open, and the
    log says why.
@@ -2028,16 +2037,28 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    answer within 15, which only you can give.
 
 **The task, shown on the page.** During the wait of step 5 the ALE page itself
-is taken through every issue and its evidence, the run details, the files the
-review cites, then the other files, with the review's decision and reasons in
-the panel. The wait is shared among them, up to 90 s each, with three times as
-long for the issues, the run details and the cited files, and a long one
-scrolls past by itself until you scroll or click. Press **Start watching**, once
-per task, and it plays with no hand on the mouse or keyboard. It does not start
-unasked, since the site times your work. It stops while the tab is behind
-another or the page is asking something, and a check-in from the site is yours
+is taken through every issue and its evidence, the run details, then the source
+files that are listed: named by an issue as where it is or what its fix
+changes, or by the review. The picker's other files are not shown. The review's
+decision and reasons are in the panel. The wait is shared evenly, up to 90 s
+each, and a long item scrolls past by itself until you scroll or click. It starts by itself
+when the computer has been used, in any program, in the last ten minutes, and
+then plays with no hand on the mouse or keyboard. After a longer absence it
+starts at your first touch of the mouse or a key, or on **Start watching**,
+since the site times your work. It stops while the tab is behind another, the
+computer is locked, or the page is asking something, and a check-in from the site is yours
 to answer. **Pause** stops it too. The page is filled when the wait ends, whatever is
 showing, or at once with **Fill now**.
+
+**The voice check.** Every text for the page and the review file must pass
+before anything is filled: no em or en dash, no hyphen used as a dash, no colon,
+no semicolon, no sentence over 20 words, no bold, and none of CLAUDE.md's stock
+phrases. Code and text quoted word for word are let through. What fails goes
+back to the writer with the reasons, up to four times. A text that still fails
+stops the run, and nothing is filled.
+
+The texts go in as short paragraphs of one or two sentences with a blank line
+between them, and list items on lines of their own.
 
 **A dialog on the page.** One that asks whether to leave and offers to go on
 is answered by staying: Continue, else Stay or Cancel. One that asks whether

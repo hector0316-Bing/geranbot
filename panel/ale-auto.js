@@ -18,9 +18,9 @@
       again until each one is there;
    6. with "Submit the review" ticked, Submit review is pressed and its report
       confirmed: the review's recommendation (Essential, Helpful or Hold, with
-      what to check), and the "comfortable sharing" box if you ticked its
-      setting. Unticked, or with
-      anything left undone, the review stays a draft.
+      what to check), and the "comfortable sharing" box if the review
+      found the findings fit to share. Unticked, or with anything left
+      undone, the review stays a draft.
 
    A file edit is attached in the page's editor by the user: an issue whose
    fix needs one is left undecided, since the decision is on the fix as
@@ -41,7 +41,8 @@ const ALEA_DECISIONS = ['Approve', 'Reject', 'Ask an expert'];
 const ALEA_RECOMMENDATIONS = ['Essential', 'Helpful', 'Hold'];
 const ALEA_IMAGES = 40;            // most images fetched off the page
 const ALEA_IMAGE_BYTES = 3500000;  // each, under the API's limit once in base64
-const ALEA_DRAFTS = 3;             // the writer's draft and two corrections
+const ALEA_DRAFTS = 5;             // the writer's draft and four corrections
+const ALEA_SENTENCE = 20;          // the most words in a sentence
 
 let aleRun = null;     // { tabId, abort, log } while it runs
 let aleFolder = null;  // the workspace's handle
@@ -315,9 +316,11 @@ function aleaTools() {
         properties: {
           choice: { type: 'string', enum: ALEA_RECOMMENDATIONS, description: 'Hold: something still needs checking, or the guideline\'s Hold rule applies, whatever the severity. Essential: fix before using the task. Helpful: the task could ship without these changes.' },
           reason: str('Why.'),
-          check: orNull('For Hold: what the review team should check, and in which files. Null otherwise.')
+          check: orNull('For Hold: what the review team should check, and in which files. Null otherwise.'),
+          share: { type: 'boolean', description: 'The final check\'s box "I\'m comfortable sharing the approved findings with the authors". True only if every approved finding and additional issue was confirmed in the files, and is clear and fair enough for the authors to act on as it stands. False with Hold, with nothing approved or added, or with a doubt about any of them.' },
+          share_reason: str('Why the findings can, or cannot, be shared as they stand. One sentence.')
         },
-        required: ['choice', 'reason', 'check']
+        required: ['choice', 'reason', 'check', 'share', 'share_reason']
       },
       please_check: { type: 'array', items: { type: 'string' } }
     },
@@ -368,6 +371,9 @@ function aleaCheckReview(r, content) {
     if (!TBA_SEVERITIES.includes(x.severity) || !x.facts || !x.fix_facts || !x.where) return `additional issue ${i + 1} needs where, severity, facts and fix_facts`;
   }
   if (!ALEA_RECOMMENDATIONS.includes(r.recommendation?.choice)) return `recommendation.choice must be one of ${ALEA_RECOMMENDATIONS.join(', ')}`;
+  if (typeof r.recommendation.share !== 'boolean' || !String(r.recommendation.share_reason || '').trim()) return 'recommendation needs share, true or false, and share_reason';
+  if (r.recommendation.share && r.recommendation.choice === 'Hold') return 'recommendation.share is false with Hold: something still needs checking';
+  if (r.recommendation.share && !r.issues.some((x) => x.decision === 'Approve') && !r.additional.length) return 'recommendation.share is false when no finding is approved or added: there is nothing to share';
   if (r.recommendation.choice === 'Hold' && !String(r.recommendation.check || '').trim()) return 'Hold needs recommendation.check: what should be checked';
   return null;
 }
@@ -437,10 +443,14 @@ const ALEA_WRITER = `You write the text of an ALE task review. The checking is d
 
 The reviewer's own voice rules follow. They govern every word.
 
+- Punctuation, in every text: no em dash or en dash, no hyphen used as a dash, no colon and no semicolon. Use a full stop or a comma. Write a range as "lines 91 to 100" and a place as "tests/scoring.py line 94". Only code, or text quoted word for word in double quotes, may hold them.
+- Sentences are short: ${ALEA_SENTENCE} words at most, and most of them fewer. Vary the length. Split a long one in two rather than stringing clauses together.
+- New lines, in every text but a title: paragraphs of one or two sentences, with a blank line between them. Start a new one where the point changes, as from the problem to its evidence, or to what should change. Give real list items a line each, starting "- ".
 - description: explains the issue and the decision, and stands on its own.
 - fix and effect: null where the facts give no problem with the current wording. Otherwise the whole new text, close to the original's length.
 - expert_note: for Ask an expert, what was checked, what is still unclear and which files or tests to look at.
 - fix says what to change; effect says what that improves. Never the same text in both. These two, and every text for the page, are shown as plain text, so use no backticks in them.
+- additional: each goes into the page's New issue form. title is the first line of its box "What goes wrong?": one short sentence naming the problem, ending in a full stop. problem is the rest of that box: name the file and its lines in a sentence, as "tests/scoring.py line 94 compares raw text", then say what goes wrong, with an example. Do not repeat the title. fix answers "Describe the smallest change that fixes this issue". effect answers "What would the agent or author see change?".
 - result: one or two sentences giving the recommendation (Essential, fix before using the task; Helpful, it could ship without these changes; Hold, something still needs checking) and why.
 - hold_check: for Hold, the answer to "What should we check?", with the files to look at. Null otherwise.
 
@@ -478,10 +488,19 @@ const ALEA_WRITE_TOOL = {
   }
 };
 
-// CLAUDE.md's stock phrases, its em dashes and its bold inside sentences.
-const ALEA_VOICE = [[/—/, 'em dash'], [/\*\*/, 'bold text'], [/it['’]?s important to note|it is important to note/i, 'stock phrase'],
+// CLAUDE.md's stock phrases and its bold inside sentences, and the punctuation
+// the user keeps out. A colon inside code, as in x[1:], is not punctuation,
+// nor is the start of a --flag.
+const ALEA_VOICE = [[/\S*\s?—\s?\S*/, 'em dash'], [/\S*\s?[–‒―]\s?\S*/, 'en dash (write "to" for a range)'],
+  [/\S+ -{1,3} \S+|\w--\w/, 'hyphen used as a dash'], [/\S*:(?=\s|$)/, 'colon'], [/\.\w+:\d+/, 'colon (write "file line 12")'],
+  [/\S*;(?=\s|$)/, 'semicolon'], [/\*\*/, 'bold text'], [/it['’]?s important to note|it is important to note/i, 'stock phrase'],
   [/this ensures that/i, 'stock phrase'], [/\b(robust\w*|comprehensive\w*|leverag\w+|crucial\w*|furthermore|overall)\b/i, 'stock word'],
   [/\bnot (just|only)\b[^.]*\bbut\b/i, '"not just X but Y"']];
+
+// The sentences over the limit. A code span counts as the words in it.
+const aleaLongSentences = (text) => text.split(/\n+|(?<=[.?!]["')`]?)\s+/)
+  .map((s) => ({ s: s.trim(), n: s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length }))
+  .filter((x) => x.n > ALEA_SENTENCE);
 
 function aleaCheckWriting(w, review, content) {
   const bad = [];
@@ -502,17 +521,47 @@ function aleaCheckWriting(w, review, content) {
   }
   if ((w.additional || []).length !== review.additional.length) bad.push(`write ${review.additional.length} additional issue(s)`);
   (w.additional || []).forEach((x, i) => { if (same(x.fix, x.effect)) bad.push(`additional ${i + 1}: fix and effect say the same`); });
+  (w.additional || []).forEach((x, i) => {
+    const file = String(review.additional[i]?.where || '').match(/[\w./-]*\w\.\w+/)?.[0].split('/').pop();
+    if (file && !String(x.problem).includes(file)) bad.push(`additional ${i + 1} problem: name the file, ${review.additional[i].where}, in a sentence; the form has no box for it`);
+  });
   (w.additional || []).forEach((x, i) => { for (const k of ['title', 'problem', 'fix', 'effect']) texts.push([`additional ${i + 1} ${k}`, x[k]]); });
   for (const [where, text] of texts) {
     if (!String(text || '').trim()) { bad.push(`${where} is empty`); continue; }
     if (/`/.test(text) && !/description|result/.test(where)) bad.push(`${where}: no backticks, the page shows them as they are`);
-    const prose = text.replace(/`[^`]*`/g, '');
+    for (const { s, n } of aleaLongSentences(text)) bad.push(`${where}: a sentence of ${n} words, over ${ALEA_SENTENCE}: "${s.slice(0, 80)}"`);
+    const prose = text.replace(/`[^`]*`/g, 'code').replace(/"[^"\n]*"/g, '"quoted"');
     for (const [re, what] of ALEA_VOICE) {
       const m = prose.match(re);
       if (m) bad.push(`${where}: ${what} "${m[0].slice(0, 60)}"`);
     }
   }
   return bad;
+}
+
+// The text in short paragraphs, a blank line between them: the writer's own
+// breaks are kept, and a block it left whole is broken after every second
+// sentence. List items stay on lines of their own.
+function aleaParagraphs(text) {
+  if (typeof text !== 'string') return text;
+  const item = (l) => /^([-*]|\d+[.)])\s/.test(l);
+  const lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean).flatMap((l) => {
+    if (item(l)) return [l];
+    const parts = l.split(/(?<=[.?!]["')`]?)(?<!\b(?:e\.g|i\.e|vs|etc|cf|approx|no)\.)\s+(?=["'(`]?[\p{Lu}\p{N}`])/u);
+    const out = [];
+    for (let i = 0; i < parts.length; i += 2) out.push(parts.slice(i, i + 2).join(' '));
+    return out;
+  });
+  return lines.reduce((all, l, i) => all + (i ? (item(l) && item(lines[i - 1]) ? '\n' : '\n\n') : '') + l, '');
+}
+
+function aleaLayout(w) {
+  const tidy = (x, keys) => ({ ...x, ...Object.fromEntries(keys.map((k) => [k, aleaParagraphs(x[k])])) });
+  return {
+    ...tidy(w, ['hold_check']),
+    issues: w.issues.map((x) => tidy(x, ['description', 'fix', 'effect', 'expert_note'])),
+    additional: w.additional.map((x) => ({ ...tidy(x, ['problem', 'fix', 'effect']), title: x.title.replace(/\s+/g, ' ') }))
+  };
 }
 
 async function aleaWriteUp(cfg, docs, data, review, usage) {
@@ -541,7 +590,7 @@ async function aleaWriteUp(cfg, docs, data, review, usage) {
     const call = msg.content.find((b) => b.type === 'tool_use');
     if (!call) { messages.push({ role: 'user', content: 'Hand the text over by calling write_review.' }); continue; }
     bad = aleaCheckWriting(call.input || {}, review, data.content);
-    if (!bad.length) return call.input;
+    if (!bad.length) return aleaLayout(call.input);
     aleaLog(`The draft broke ${bad.length} rule${bad.length === 1 ? '' : 's'}${draft < ALEA_DRAFTS ? '; sent back to the writer' : ''}.`);
     messages.push({
       role: 'user',
@@ -572,8 +621,9 @@ function aleaAnswers(review, w) {
   });
   const additional = review.additional.map((x, i) => {
     const t = w.additional[i];
-    if (x.file_edit) todo.push(`Additional issue ${i + 1}: attach the edit to ${x.file_edit.path}, if you want it in the draft.`);
-    return { title: t.title.trim(), file: x.where, problem: t.problem.trim(), fix: t.fix.trim(), effect: t.effect.trim(), severity: x.severity };
+    // The form has three boxes, a severity and a decision. The title leads the
+    // first box, whose text names the file.
+    return { problem: `${t.title.trim()}\n\n${t.problem.trim()}`, fix: t.fix.trim(), effect: t.effect.trim(), severity: x.severity, decision: 'Approve' };
   });
   return { answers: { issues, additional }, todo };
 }
@@ -582,7 +632,7 @@ const aleaDiff = (e) => (e ? `\n\`${e.path}\`\n\n\`\`\`diff\n${e.diff.trimEnd()}
 
 function aleaReviewMd(data, review, w) {
   const out = [`# ${data.task}`, '', `**Result:** ${review.recommendation.choice === 'Hold' ? 'Hold' : `ready (${review.recommendation.choice})`}. ${w.result}`,
-    ...(review.recommendation.choice === 'Hold' ? ['', `**What should we check?** ${w.hold_check}`] : []), '', '## Proposed issues'];
+    ...(review.recommendation.choice === 'Hold' ? ['', `**What should we check?** ${w.hold_check}`] : []), '', `**Comfortable sharing with the authors:** ${review.recommendation.share ? 'yes' : 'no'}. ${review.recommendation.share_reason}`, '', '## Proposed issues'];
   if (!review.issues.length) out.push('', 'None.');
   for (const x of review.issues) {
     const p = data.content.issues.find((y) => y.n === x.n);
@@ -598,7 +648,7 @@ function aleaReviewMd(data, review, w) {
   if (!review.additional.length) out.push('', 'None.');
   review.additional.forEach((x, i) => {
     const t = w.additional[i];
-    out.push('', `### ${t.title}`, `- File: ${x.where}`, `- Severity: ${x.severity}`, '', t.problem, '', `${t.fix} ${t.effect}`, aleaDiff(x.file_edit));
+    out.push('', `### ${t.title}`, `- File: ${x.where}`, `- Severity: ${x.severity}`, '', t.problem, '', t.fix, '', t.effect, aleaDiff(x.file_edit));
   });
   return `${out.join('\n').trim()}\n`;
 }
@@ -629,35 +679,46 @@ async function aleaReach(after) {
 
 /* ---------- the task, shown on the page ----------
    While the answers wait to go in, the ALE page itself is taken through every
-   issue, the run details and every task file, beside what the review says of
-   each. Start watching plays it, once per task: the site times the work, so
-   nothing plays until the user says they are there. From then on it needs no
-   hand, and stops only on Pause, on a dialog of the page's, or while the tab is
-   behind another. The page is filled when the wait is over, whatever is
+   issue, the run details and the task files those list, beside what the review
+   says of each. It starts by itself when the computer has been used in the last ten
+   minutes, else at the first touch of it, or on Start watching: the site times
+   the work, so nothing plays to an empty chair. From then on it needs no hand,
+   and stops only on Pause, on a dialog of the page's, with the computer locked,
+   or while the tab is behind another. The page is filled when the wait is over, whatever is
    showing; Fill now ends the wait early. */
 
+const ALEA_THERE = 600;      // seconds since the computer was last used, to start
 const ALEA_LONGEST = 90000; // the most one item is shown for
 
 function aleaItems(content, review, written, files) {
   const issues = review.issues.map((x) => ({
-    show: { issue: x.n }, label: `Issue ${x.n}`, weight: 3,
+    show: { issue: x.n }, label: `Issue ${x.n}`,
     note: `${x.decision} · ${x.severity}\n${written.issues.find((y) => y.n === x.n).description}`
   }));
-  const runs = content.runsTitle ? [{ show: { runs: true }, label: 'Run details', weight: 3, note: 'What the saved runs did.' }] : [];
-  // What the review says of a file: each check, and added issue, that names it.
-  const said = [...review.issues.flatMap((x) => (x.checked || []).map((t) => `Issue ${x.n}: ${t}`)),
-    ...review.additional.map((x, i) => `Additional issue ${i + 1}, ${x.where}: ${written.additional[i].title}`)];
-  const all = files.map((f) => {
-    const about = said.filter((t) => t.includes(f.path));
-    return { show: { file: f.path }, label: f.path, cited: about.length > 0, weight: about.length ? 3 : 1, note: about.join('\n') || 'The review cites nothing in this file.' };
-  });
-  return [...issues, ...runs, ...all.filter((f) => f.cited), ...all.filter((f) => !f.cited)];
+  const runs = content.runsTitle ? [{ show: { runs: true }, label: 'Run details', note: 'What the saved runs did.' }] : [];
+  // Only the files listed: by an issue on the page, as where it is or what its
+  // fix changes, or by the review. The rest of the picker is left out.
+  const said = [
+    ...content.issues.flatMap((x) => [x.where && `Issue ${x.n}, where: ${x.where}`,
+      ...(x.diffs || []).map((d) => d.file && `Issue ${x.n}, proposed change: ${d.file}`)]),
+    ...review.issues.flatMap((x) => (x.checked || []).map((t) => `Issue ${x.n}, checked: ${t}`)),
+    ...review.additional.map((x, i) => `Additional issue ${i + 1}, ${x.where}: ${written.additional[i].title}`)
+  ].filter(Boolean);
+  const base = (path) => path.split('/').pop();
+  const names = (text, name) => new RegExp(`(?<![\\w./-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/-]|\\.\\w)`).test(text);
+  const listed = files.map((f) => {
+    // A bare file name counts when only one file has it.
+    const alone = files.filter((y) => base(y.path) === base(f.path)).length === 1;
+    const about = said.filter((t) => names(t, f.path) || (alone && names(t, base(f.path))));
+    return { show: { file: f.path }, label: f.path, about, note: about.join('\n') };
+  }).filter((f) => f.about.length);
+  return [...issues, ...runs, ...listed];
 }
 
 async function aleaWaitForFill(ms, items) {
   const run = aleRun;
   const until = Date.now() + ms;
-  Object.assign(run, { fillNow: false, paused: true, wait: until });
+  Object.assign(run, { fillNow: false, paused: false, watching: false, wait: until });
   $('aleLookPause').textContent = 'Start watching';
   $('aleLookNote').textContent = '';
   $('aleLook').hidden = false;
@@ -675,10 +736,15 @@ async function aleaWaitForFill(ms, items) {
       let here = false;
       try {
         const p = await aleaCommand('present');
-        here = !p.hidden;
+        const using = await chrome.idle.queryState(ALEA_THERE);
+        here = !p.hidden && using !== 'locked';
+        if (here && !run.watching && using === 'active') {
+          run.watching = true;
+          $('aleLookPause').textContent = 'Pause';
+        }
       } catch { /* the page is not answering; the next look asks again */ }
-      if (run.paused || run.asked || !here) {
-        run.page = run.paused ? (at < 0 ? 'Press Start watching to see the task' : 'Paused by you') : run.asked ? 'The page is asking something' : 'Paused: bring the ALE tab to the front';
+      if (run.paused || run.asked || !here || !run.watching) {
+        run.page = run.paused ? 'Paused by you' : run.asked ? 'The page is asking something' : !here ? 'Paused: bring the ALE tab to the front' : 'Starts when you are back at the computer';
         if (!still) { still = true; aleaCommand('show', { stop: true }).catch(() => {}); }
         continue;
       }
@@ -687,8 +753,8 @@ async function aleaWaitForFill(ms, items) {
       left -= step;
       if (at < 0 || (left <= 0 && at < items.length - 1)) {
         at++;
-        const rest = items.slice(at).reduce((n, x) => n + x.weight, 0);
-        left = Math.min(ALEA_LONGEST, Math.max(0, until - now) * items[at].weight / rest);
+        const rest = items.slice(at).length;
+        left = Math.min(ALEA_LONGEST, Math.max(0, until - now) / rest);
         $('aleLookNote').textContent = `${items[at].label}\n${items[at].note}`;
         try { await aleaCommand('show', { ...items[at].show, ms: left }); } catch (e) { setStatus(e.message, 'err'); }
       }
@@ -705,7 +771,8 @@ async function aleaWaitForFill(ms, items) {
 
 $('aleLookPause').addEventListener('click', () => {
   if (!aleRun) return;
-  aleRun.paused = !aleRun.paused;
+  if (!aleRun.watching) aleRun.watching = true;
+  else aleRun.paused = !aleRun.paused;
   $('aleLookPause').textContent = aleRun.paused ? 'Go on' : 'Pause';
 });
 $('aleLookFill').addEventListener('click', () => { if (aleRun) aleRun.fillNow = true; });
@@ -751,7 +818,7 @@ async function aleaTask(cfg, docs) {
   const [lo, hi] = tbaFillRange('ale', '540-660');
   const ms = Math.round((lo + Math.random() * (Math.max(hi, lo) - lo)) * 1000);
   if (ms) {
-    aleaLog(`Waiting ${tbaFor(ms)} before filling the page. Every issue and file is shown on the page meanwhile, once you press Start watching. Fill now goes on at once; Stop keeps the page as it is.`);
+    aleaLog(`Waiting ${tbaFor(ms)} before filling the page. Every issue and the files they list are shown on the page meanwhile, by itself while you are at the computer. Fill now goes on at once; Stop keeps the page as it is.`);
     await aleaWaitForFill(ms, aleaItems(c, review, written, files));
   }
 
@@ -781,6 +848,8 @@ async function aleaTask(cfg, docs) {
   todo.push(...result.warnings);
   const undone = [...todo]; // what stands in the way of submitting
 
+  // The form calls a file edit optional, so one does not hold the review back.
+  review.additional.forEach((x, i) => { if (x.file_edit) todo.push(`Additional issue ${i + 1}: an edit to ${x.file_edit.path} is in the review file, to attach with Suggest file edit if you want it.`); });
   for (const x of review.issues) if (x.unsure) todo.push(`Issue ${x.n}, in doubt: ${x.unsure}`);
   todo.push(...(review.please_check || []));
 
@@ -792,11 +861,11 @@ async function aleaTask(cfg, docs) {
     await aleaClear();
     aleaLog('Pressing Submit review…');
     submit = await aleaCommand('submit', {
-      recommendation: review.recommendation.choice, check: written.hold_check || '', share: $('aleAutoShare').checked
+      recommendation: review.recommendation.choice, check: written.hold_check || '', share: review.recommendation.share
     });
-    aleaLog(submit.submitted ? `Submitted as ${review.recommendation.choice}${$('aleAutoShare').checked ? '' : ', with "comfortable sharing" left unticked'}.` : `Not submitted: ${submit.why}.`);
+    aleaLog(submit.submitted ? `Submitted as ${review.recommendation.choice}${review.recommendation.share ? ', with "comfortable sharing" ticked' : ', with "comfortable sharing" left unticked'}. ${review.recommendation.share_reason}` : `Not submitted: ${submit.why}.`);
   }
-  if (!submit?.submitted) todo.unshift(`At the final check choose ${review.recommendation.choice}${written.hold_check && review.recommendation.choice === 'Hold' ? `, and under "What should we check?": ${written.hold_check}` : `: ${review.recommendation.reason}`}`);
+  if (!submit?.submitted) todo.unshift(`At the final check choose ${review.recommendation.choice}${written.hold_check && review.recommendation.choice === 'Hold' ? `, and under "What should we check?": ${written.hold_check}` : `: ${review.recommendation.reason}`} Sharing with the authors: ${review.recommendation.share ? 'yes' : 'no'}, ${review.recommendation.share_reason}`);
   await keep({ written, answers, todo, fill: { filled: result.filled, requested: result.requested, missed: result.missed }, submit });
   for (const t of todo) aleaLog(`For you: ${t}`);
   return { task: data.task, todo, missed: result.missed.length, submit };
@@ -807,7 +876,7 @@ async function aleaTask(cfg, docs) {
 function aleaSetRunning(on) {
   $('aleAutoStart').textContent = on ? 'Stop auto review' : 'Start auto review';
   $('aleAutoStart').classList.toggle('stop', on);
-  for (const id of ['aleAutoFolder', 'aleAutoKey', 'aleAutoSubmit', 'aleAutoShare', 'aleAutoNext']) $(id).disabled = on;
+  for (const id of ['aleAutoFolder', 'aleAutoKey', 'aleAutoSubmit', 'aleAutoNext']) $(id).disabled = on;
   catchBtn.disabled = on;
   applyBtn.disabled = on;
 }
@@ -895,12 +964,12 @@ $('aleAutoKey').addEventListener('change', async () => {
   slaShowKey();
 });
 
-const ALEA_SETTINGS = [['aleAutoSubmit', 'checked', false], ['aleAutoShare', 'checked', false], ['aleAutoNext', 'checked', false], ['aleAutoNextAfter', 'value', '20-60'], ['aleAutoEntry', 'value', 'paste'], ['aleAutoSpeed', 'value', '200'],
+const ALEA_SETTINGS = [['aleAutoSubmit', 'checked', false], ['aleAutoNext', 'checked', false], ['aleAutoNextAfter', 'value', '20-60'], ['aleAutoEntry', 'value', 'paste'], ['aleAutoSpeed', 'value', '200'],
   ['aleAutoFill', 'value', '540-660'], ['aleAutoFillFrom', 'value', '60'], ['aleAutoFillTo', 'value', '70']];
 for (const [id, prop] of ALEA_SETTINGS) $(id).addEventListener('change', () => chrome.storage.local.set({ [id]: $(id)[prop] }));
 $('aleAutoFill').addEventListener('change', () => tbaShowCustom('ale'));
 // The next task follows a submitted one, so the box counts only with Submit on.
-const aleaShowNext = () => { $('aleAutoShareRow').hidden = $('aleAutoNextRow').hidden = !$('aleAutoSubmit').checked; if ($('aleAutoNextRow').hidden) $('aleAutoNext').checked = false; };
+const aleaShowNext = () => { $('aleAutoShareNote').hidden = $('aleAutoNextRow').hidden = !$('aleAutoSubmit').checked; if ($('aleAutoNextRow').hidden) $('aleAutoNext').checked = false; };
 $('aleAutoSubmit').addEventListener('change', aleaShowNext);
 
 (async () => {

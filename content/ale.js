@@ -133,8 +133,25 @@ function aleReadIssue(det, i) {
 }
 
 /* ---------- the added issue's form ----------
-   Not seen yet, so each control is known by its data-field, label and
-   placeholder. */
+   Known from a screenshot: "New issue 1 · Untitled" folds round three boxes -
+   What goes wrong?, Fix, What would this fix improve? - an optional file edit,
+   a required severity, and Approve, Reject, Ask an expert and Remove. There is
+   no box for a title or a file. Its markup is unseen, so each control is known
+   by its placeholder first, then its data-field and label. */
+
+// A decision's button, by its data-vote or, failing that, its own words.
+const aleVoteButton = (el, vote) => el?.querySelector(`[data-vote="${vote}"]`)
+  || Array.from(el?.querySelectorAll('button') || []).find((b) => norm(b.textContent).replace(/^[^a-z]+/, '') === norm(ALE_VOTES[vote])) || null;
+const aleAddedVote = (el) => aleVoteOf(el)
+  || Object.entries(ALE_VOTES).find(([v]) => aleVoteButton(el, v)?.getAttribute('aria-pressed') === 'true')?.[1] || null;
+
+// What an added issue still needs: the page counts one as pending until then.
+function aleAddedLacks(el) {
+  const c = aleAddedControls(el);
+  const out = ['problem', 'fix', 'effect', 'severity'].filter((k) => c[k] && !c[k].value.trim());
+  if (aleVoteButton(el, 'Accept') && !aleAddedVote(el)) out.push('decision');
+  return out;
+}
 
 function aleHint(ctl) {
   const label = ctl.closest('label') || (ctl.id ? document.querySelector(`label[for="${CSS.escape(ctl.id)}"]`) : null);
@@ -151,8 +168,13 @@ function aleAddedControls(el) {
     if (ctl.closest('.routebox')) continue;
     const field = String(ctl.dataset.field || '').toLowerCase();
     const hint = aleHint(ctl);
-    if (/^(severity|fix|effect|title)$/.test(field)) put(field, ctl);
-    else if (/sever/.test(hint)) put('severity', ctl);
+    const says = String(ctl.placeholder || '').toLowerCase();
+    if (/what did you check/.test(says)) continue; // the note for an expert
+    if (/what goes wrong/.test(says)) put('problem', ctl);
+    else if (/smallest change/.test(says)) put('fix', ctl);
+    else if (/agent or author see/.test(says)) put('effect', ctl);
+    else if (/^(severity|fix|effect|title)$/.test(field)) put(field, ctl);
+    else if (/sever/.test(hint) || (ctl.tagName === 'SELECT' && ['High', 'Medium', 'Low'].every((v) => aleOption(ctl, v)))) put('severity', ctl);
     else if (/\b(file|path|where|location|source)\b/.test(field) || (!field && /\b(file|path|location)\b/.test(hint))) put('file', ctl);
     else if (/title|headline|short name/.test(hint)) put('title', ctl);
     else if (/improve|effect|solve/.test(hint)) put('effect', ctl);
@@ -167,6 +189,8 @@ function aleReadAdded(el) {
   const out = {};
   for (const [role, ctl] of Object.entries(aleAddedControls(el))) out[role] = (ctl.value || '').trim();
   if (!Object.keys(out).length) out.problem = aleText(el);
+  const vote = aleAddedVote(el);
+  if (vote) out.decision = vote;
   return out;
 }
 
@@ -382,7 +406,7 @@ function aleOption(sel, v) {
 }
 
 const ALE_ROW = ['n', 'severity', 'decision', 'fix', 'effect', 'route', 'note', 'reason'];
-const ALE_ADDED = ['title', 'file', 'problem', 'fix', 'effect', 'severity'];
+const ALE_ADDED = ['title', 'file', 'problem', 'fix', 'effect', 'severity', 'decision'];
 
 function aleNormalize(input) {
   let data = typeof input === 'string' ? JSON.parse(input) : input;
@@ -433,6 +457,9 @@ function aleNormalize(input) {
   for (const [i, r] of additional.entries()) {
     if (r.severity !== undefined && !/^(high|medium|low)$/i.test(r.severity)) {
       throw new Error(`Additional issue ${i + 1}: severity "${r.severity}" is not High, Medium or Low.`);
+    }
+    if (r.decision !== undefined && !/^(Accept|Reject)$/.test(aleDecision(r.decision) || '')) {
+      throw new Error(`Additional issue ${i + 1}: decision "${r.decision}" is not Approve or Reject. Ask an expert is for you to press.`);
     }
   }
   return { issues, additional, unknown };
@@ -620,6 +647,8 @@ async function applyAle(input, options = {}) {
       const get = () => aleAdded()[index];
       const roles = aleAddedControls(await aleOpen(get));
       const want = { ...row };
+      const vote = row.decision === undefined ? null : aleDecision(row.decision);
+      delete want.decision;
       // With no box of its own, the file and the title go with the problem.
       const lead = [];
       for (const key of ['title', 'file']) if (want[key] && !roles[key]) { lead.push(want[key]); delete want[key]; }
@@ -636,7 +665,23 @@ async function applyAle(input, options = {}) {
         if (norm(now) !== norm(want[key])) missed.push(`${name} "${key}" - the page did not keep it`);
         await gapPause(gap);
       }
-      if (get()?.querySelector('[data-vote]') && !aleVoteOf(get())) warnings.push(`${name} has a decision of its own, left to you.`);
+      // The decision last, on the issue as it now reads.
+      if (vote && aleAddedVote(get()) !== ALE_VOTES[vote]) {
+        checkCancelled();
+        const btn = aleVoteButton(await aleOpen(get), vote);
+        if (btn) {
+          btn.scrollIntoView({ block: 'center' });
+          await wait(base * 4);
+          btn.click();
+          await until(() => aleAddedVote(get()) === ALE_VOTES[vote] || document.querySelector('dialog[open]'), { timeout: 4000 });
+          await aleCheckDialog();
+        }
+        if (!btn) missed.push(`${name} decision - no ${ALE_VOTES[vote]} button`);
+        else if (aleAddedVote(get()) !== ALE_VOTES[vote]) missed.push(`${name} decision - the page did not keep ${ALE_VOTES[vote]}`);
+        await gapPause(gap);
+      }
+      const lacks = get() ? aleAddedLacks(get()) : [];
+      if (lacks.length && missed.length === before) warnings.push(`${name} still needs: ${lacks.join(', ')}.`);
       if (missed.length === before) filled++;
     }
 
@@ -723,10 +768,11 @@ function aleState() {
   const ale = isAlePage();
   const all = ale ? aleIssues() : [];
   const pending = all.map((d, i) => ({ n: i + 1, lacks: aleLacks(d) })).filter((x) => x.lacks.length);
+  const added = (ale ? aleAdded() : []).map((d, i) => ({ n: i + 1, lacks: aleAddedLacks(d) })).filter((x) => x.lacks.length);
   return {
     ale, url: location.href, ...(ale ? aleHead() : { task: null }),
-    issues: all.length, done: all.length - pending.length, pending,
-    allDone: ale && all.length > 0 && !pending.length
+    issues: all.length, done: all.length - pending.length, pending, addedPending: added,
+    allDone: ale && all.length > 0 && !pending.length && !added.length
   };
 }
 

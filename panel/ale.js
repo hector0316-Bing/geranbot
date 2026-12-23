@@ -60,8 +60,8 @@ PROJECTS.ale = {
       "route": "Coding", "note": "I checked … Look at tests/scoring.py" }
   ],
   "additional": [
-    { "title": "…", "file": "tests/verify.py:40", "problem": "…",
-      "fix": "…", "effect": "…", "severity": "Medium" }
+    { "problem": "What goes wrong, and in which file", "fix": "…",
+      "effect": "What this improves", "severity": "Medium", "decision": "Approve" }
   ]
 }
 
