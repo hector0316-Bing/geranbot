@@ -551,8 +551,12 @@ body[data-project="tbblind"] .only-geranium,
 body[data-project="tbblind"] .only-rudder,
 body[data-project="tbblind"] .not-tbb,
 body:not([data-project="tbblind"]) .only-tbb,
-/* The Auto review tab: Suite Life's Reviewer stage, TB Science and TB Science Blind. */
-body:not([data-project="suitelife"]):not([data-project="tbscience"]):not([data-project="tbblind"]) .only-auto,
+body[data-project="ale"] .only-geranium,
+body[data-project="ale"] .only-rudder,
+body[data-project="ale"] .not-ale,
+body:not([data-project="ale"]) .only-ale,
+/* The Auto review tab: Suite Life's Reviewer stage, TB Science, TB Science Blind and ALE. */
+body:not([data-project="suitelife"]):not([data-project="tbscience"]):not([data-project="tbblind"]):not([data-project="ale"]) .only-auto,
 body[data-project="suitelife"]:not([data-sl-stage="review"]) .only-auto,
 /* Suite Life's two tabs, Submission and Reviewer, each show their own. */
 body[data-sl-stage="review"] .only-sl-submission,
@@ -626,8 +630,9 @@ body:not([data-project="copperhead"]):not([data-project="suitelife"]) .only-dela
 }
 
 .auto .check { margin: 0 0 8px; }
-#tbAuto .check, #tbbAuto .check { display: flex; align-items: flex-start; gap: 6px; }
-#tbAuto .check input, #tbbAuto .check input { margin-top: 2px; flex: none; }
+#tbAuto .check, #tbbAuto .check, #aleAuto .check { display: flex; align-items: flex-start; gap: 6px; }
+#aleAuto .check[hidden] { display: none; }
+#tbAuto .check input, #tbbAuto .check input, #aleAuto .check input { margin-top: 2px; flex: none; }
 .auto-start { width: 100%; }
 
 /* "Custom…" wait: from - to, in minutes. */

@@ -51,7 +51,7 @@
               aria-selected="true" aria-controls="viewCatch">Catch</button>
       <button id="tabInput" class="tab not-terminus" type="button" role="tab"
               aria-selected="false" aria-controls="viewInput">Input</button>
-      <!-- Suite Life's Reviewer stage, TB Science and TB Science Blind: the whole review, done for you. -->
+      <!-- Suite Life's Reviewer stage, TB Science, TB Science Blind and ALE: the whole review, done for you. -->
       <button id="tabAuto" class="tab only-auto" type="button" role="tab"
               aria-selected="false" aria-controls="viewAuto">Auto review</button>
     </div>
@@ -132,6 +132,13 @@
           them back: ratings and rationales, issues, Table 2 per finding,
           Submit blind review and Mark task done when asked.</span>
       </button>
+      <button class="pick-card" type="button" data-project="ale">
+        <span class="pick-name">ALE_final_review</span>
+        <span class="pick-note">ALE Expert review tasks — Final review. Catches
+          the task files, every proposed issue with its evidence, fix and file
+          change, and writes the review back: severity, Approve, Reject or Ask
+          an expert, fix wording and Additional issues.</span>
+      </button>
     </div>
 
     <p id="pickHint" class="hint"></p>
@@ -139,7 +146,7 @@
 
   <section id="viewCatch" class="view" role="tabpanel" aria-labelledby="tabCatch">
     <div class="catch-head">
-    <label class="check not-rudder not-terminus not-copperhead not-suitelife not-telemanus not-toe not-tbs not-tbb">
+    <label class="check not-rudder not-terminus not-copperhead not-suitelife not-telemanus not-toe not-tbs not-tbb not-ale">
       <input type="checkbox" id="runChecks" checked>
       Run the feedback checks first
     </label>
@@ -147,6 +154,11 @@
     <label class="check only-tbs">
       <input type="checkbox" id="tbsFiles" checked>
       Include each task file's contents
+    </label>
+
+    <label class="check only-ale">
+      <input type="checkbox" id="aleFiles" checked>
+      Include each task file's contents (opened one by one in the page's picker)
     </label>
 
     <label class="check only-tbb">
@@ -411,6 +423,17 @@
       (<code>"bullets"</code>, <code>"verdict"</code>,
       <code>"rationale"</code>). Anything left out is left alone; evidence
       highlights are left to you.
+    </p>
+
+    <p class="hint only-ale">
+      <code>"issues"</code> are found by <code>"n"</code>: <code>"severity"</code>
+      (High, Medium, Low, No issue, Unsure), <code>"decision"</code> (Approve,
+      Reject, Ask an expert — with <code>"route"</code>, Coding or Domain, and
+      <code>"note"</code>), and <code>"fix"</code> and <code>"effect"</code> to
+      reword the fix. <code>"additional"</code> issues take
+      <code>"title"</code>, <code>"file"</code>, <code>"problem"</code>,
+      <code>"fix"</code>, <code>"effect"</code> and <code>"severity"</code>.
+      File edits and Submit review are left to you.
     </p>
 
     <label class="check only-tbb">
@@ -679,6 +702,79 @@
         <pre id="tbbAutoLog" class="auto-log" hidden></pre>
       </div>
     </div>
+
+    <!-- ALE: the review its workspace's CLAUDE.md describes, up to the final check. -->
+    <div id="aleAuto" class="auto only-ale">
+      <div class="auto-head">
+        <span class="auto-title">Auto review</span>
+        <button id="aleAutoFolder" class="link" type="button"
+                title="The ALE workspace: the folder holding CLAUDE.md and GUIDELINE.md. The finished review goes into its reviews/ folder.">Workspace folder…</button>
+        <span id="aleAutoFolderName" class="auto-folder">no folder chosen</span>
+      </div>
+      <label class="auto-key">
+        <span>Claude API key</span>
+        <input type="password" id="aleAutoKey" autocomplete="off" spellcheck="false"
+               placeholder="sk-ant-…  (empty: the key in .env is used)">
+      </label>
+      <p id="aleAutoKeyHint" class="hint"></p>
+      <label class="check">
+        <input type="checkbox" id="aleAutoSubmit">
+        Submit the review when everything is answered (unticked: leave it as a draft)
+      </label>
+      <label id="aleAutoNextRow" class="check" hidden>
+        <input type="checkbox" id="aleAutoNext">
+        Then claim the next task on the list and review it, until none is left
+      </label>
+      <p class="hint">Reviews the task on this page, writes it to reviews/, and fills in every
+        severity, decision and additional issue. A review that needs a file edit attached
+        stays a draft, for you to attach it.</p>
+      <label class="auto-next">
+        Enter the answers
+        <select id="aleAutoEntry" title="How each answer goes into the page, as Entry on the Input tab does it. The typing speed is set below, the pause between answers is the Input tab's Gap.">
+          <option value="paste" selected>Paste per field</option>
+          <option value="type">Type per key</option>
+        </select>
+      </label>
+      <label class="auto-next">
+        Typing speed
+        <select id="aleAutoSpeed" title="How fast the answers go in: with Type per key, the pace of each key; with Paste per field, the beat around each field.">
+          <option value="120">Fast</option>
+          <option value="200" selected>Human</option>
+          <option value="280">Careful</option>
+          <option value="360">Unhurried</option>
+          <option value="480">Slow</option>
+        </select>
+      </label>
+      <label class="auto-next">
+        Fill the page after
+        <select id="aleAutoFill" title="Once the review is written, how long to wait before the answers go into the page. Each wait is a random length within the range; Custom takes your own range in minutes.">
+          <option value="0-0">no wait</option>
+          <option value="120-180">2 – 3 min</option>
+          <option value="270-330">about 5 min</option>
+          <option value="540-660" selected>about 10 min</option>
+          <option value="1140-1260">about 20 min</option>
+          <option value="1680-1920">about 30 min</option>
+          <option value="3300-3900">about 1 hour</option>
+          <option value="6900-7500">about 2 hours</option>
+          <option value="10500-11100">about 3 hours</option>
+          <option value="custom">Custom…</option>
+        </select>
+      </label>
+      <div id="aleAutoFillCustom" class="auto-custom" hidden>
+        from <input type="number" id="aleAutoFillFrom" min="0" max="1440" step="1" value="60" aria-label="Shortest wait, in minutes">
+        to <input type="number" id="aleAutoFillTo" min="0" max="1440" step="1" value="70" aria-label="Longest wait, in minutes">
+        min
+      </div>
+      <button id="aleAutoStart" class="primary auto-start" type="button">Start auto review</button>
+      <div class="auto-dock">
+        <div id="aleAutoRun" class="auto-run" role="status" hidden>
+          <span class="auto-spin" aria-hidden="true"></span>
+          <span id="aleAutoRunText" class="auto-run-text"></span>
+          <span id="aleAutoRunTime" class="auto-run-time"></span>
+        </div>
+        <pre id="aleAutoLog" class="auto-log" hidden></pre>
+      </div>
+    </div>
   </section>
 
   <div class="bottom">
@@ -709,6 +805,7 @@
 <script src="panel/telemanus-openended.js"></script>
 <script src="panel/tbscience.js"></script>
 <script src="panel/tbscience-blind.js"></script>
+<script src="panel/ale.js"></script>
 <script src="panel/main.js"></script>
 <!-- After main.js: it runs the panel's own catch and fill. -->
 <script src="panel/unzip.js"></script>
@@ -717,4 +814,5 @@
 <script src="panel/tbscience-auto.js"></script>
 <!-- After tbscience-auto.js: it shares its file tools and voice gate. -->
 <script src="panel/tbscience-blind-auto.js"></script>
+<script src="panel/ale-auto.js"></script>
 </html>

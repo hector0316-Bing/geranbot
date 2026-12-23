@@ -24,7 +24,9 @@
 // "terminal bench", which Terminus's last-resort check looks for. TB Science
 // Blind, the expert annotation page known by its blind review axes, goes
 // before it for the same reason.
-const DETECT_ORDER = ['tbblind', 'tbscience', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
+// ALE, a plain page too, is known by its issues and materials, and its files
+// can mention anything, so it is asked before all of them.
+const DETECT_ORDER = ['ale', 'tbblind', 'tbscience', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
   'telemanus_openended', 'telemanus'];
 
 function detectProject() {

@@ -2,14 +2,15 @@
 
 Chrome extension (MV3) that runs in the browser's **side panel**. It reads a
 task page into one copyable block, and writes an answer back into it one field
-at a time, at a human pace. Nine projects are handled: **Geranium**'s criteria
+at a time, at a human pace. Eleven projects are handled: **Geranium**'s criteria
 and rubric pages, **Rudder**'s preference comparisons, **Terminus-3rd**'s
 Terminal Bench 3.0 tasks, which are only read, **Copperhead**'s asset and
 workflow validation reviews, **Suite Life**'s coding-task reviews, at
 both their Submission and their Review stage, **Gondolin**'s Office
 template redesign tasks, **Telemanus**'s video question tasks, and
-**Telemanus Open-ended**'s open video question tasks, and **TB Science**'s
-final reviews of Terminal Bench science tasks.
+**Telemanus Open-ended**'s open video question tasks, **TB Science**'s
+final reviews of Terminal Bench science tasks, **TB Science Blind**'s blind
+reviews of them, and **ALE_final_review**'s final reviews of ALE tasks.
 
 ## Install
 
@@ -26,7 +27,7 @@ the page scrolls. Drag its inner edge to resize. Needs Chrome 116 or newer.
 Nothing runs until you open the panel — the page script is injected on demand
 under `activeTab`, so the extension has no access to any other site.
 
-## Nine projects
+## Eleven projects
 
 Before anything else the panel asks which project the task belongs to, and the
 answer holds for that tab:
@@ -82,6 +83,9 @@ first. Whenever the page disagrees with the choice, a line under the controls
 says so — *This page looks like a Rudder task.* — with **Switch to Rudder**
 beside it, and one press moves the tab over without a trip back through the
 chooser. Neither route is available mid-run; stop it first.
+- **ALE_final_review** — the final review of an ALE task: the proposed issues
+  and fixes, each to be rated and decided. **ALE_final_review tasks**, near the
+  end, is about those.
 
 ## One session per tab
 
@@ -1954,6 +1958,77 @@ progress. The **Auto review** tab carries a pulsing dot while a run is going,
 and when the run ends the strip says how: finished, stopped by you, or
 stopped by an error, and when.
 
+## ALE_final_review tasks
+
+The final review of one ALE task, on the ALE Expert review site. A plain page:
+the task's name and what this review is to look at, the **Task files** (a
+picker showing one file at a time, with **Diff** and **Guidelines** tabs), the
+proposed **Issues & fixes**, the run details and **Additional issues**. Its
+code is in [content/ale.js](content/ale.js) and [panel/ale.js](panel/ale.js).
+
+**Catch task** reads every issue (what is wrong, where, the rule, the run
+evidence and score table, the proposed fix and its file change, and the
+answers so far), the run details and the additional issues. The page has no
+download, so with **Include each task file's contents** ticked (the default)
+each file is opened in the picker in turn and read, then the Guidelines and
+Diff tabs, and the file that was open is put back.
+
+```json
+"answers": {
+  "issues": [
+    { "n": 1, "severity": "High", "decision": "Approve" },
+    { "n": 2, "severity": "Medium", "decision": "Ask an expert",
+      "route": "Coding", "note": "I checked…" }
+  ],
+  "additional": [
+    { "title": "…", "file": "tests/verify.py:40", "problem": "…",
+      "fix": "…", "effect": "…", "severity": "Medium" }
+  ]
+}
+```
+
+Severity is High, Medium, Low, No issue or Unsure; the decision Approve,
+Reject or Ask an expert. `"fix"` and `"effect"` reword an issue's fix through
+**Edit fix**, before its decision is pressed. A decision already pressed is
+not pressed again. Each issue is read back once written, and anything the page
+did not keep is reported. A dialog the page opens stops the fill: it is yours
+to answer.
+
+### Auto review
+
+For the task open in the tab. **Workspace folder…** is the folder holding
+`CLAUDE.md` and `GUIDELINE.md`, both read at the start of each run. The key and
+the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
+[panel/ale-auto.js](panel/ale-auto.js).
+
+1. The page is caught, every file and image with it. The files go into
+   `tasks/<task>/`; a file already there is left alone.
+2. The review model reads the files, runs the four checks and judges each
+   issue and fix. Nothing is run, and the text says so.
+3. A Sonnet writes the text from those facts under CLAUDE.md's voice rules. A
+   draft that breaks one goes back, at most twice. Any other model is refused.
+4. `reviews/<task>.md` is written in CLAUDE.md's format (with the time in its
+   name if there is one already), and the record into `auto_reviews/`.
+5. After the wait chosen, the answers go into the page.
+6. With **Submit the review** ticked, Submit review is pressed and its report
+   confirmed, with Hold set as the review decided. Unticked (the default), the
+   review stays a draft. It also stays one if any answer did not go in or a
+   file edit is to be attached. The report had not been seen when this was
+   written: if it asks anything beyond Hold, or its confirm button is not
+   plain, it is left open and the log says why.
+7. With **Then claim the next task** ticked too, the run goes back to the
+   homepage, presses the first **Claim** on the list, and starts again at 1,
+   until no task has one. It can also be started on the homepage. A review left
+   as a draft ends the run. The list had not been seen either: a claim prompt
+   it does not understand is left open, and the page is saved into
+   `auto_reviews/`. The site checks in 90 minutes after a claim and wants an
+   answer within 15, which only you can give.
+
+**Left to you**, and listed in the log as "For you": attaching a file edit
+(an issue that needs one gets its severity but no decision, since the decision
+is on the fix as revised), any statement the report asks you to tick, and
+the check-in after a claim. This project has no blank-space clicks between fields.
+
 ## Notes on the page it drives
 
 - **Collapsed sections are expanded first.** Radix unmounts closed accordion
@@ -2005,6 +2080,7 @@ classic scripts sharing one global scope:
 | [telemanus-openended.js](content/telemanus-openended.js) | Telemanus Open-ended: the entries (taxonomy segments, question, correct answer, variants with Add choice, timestamps, grading note and override), its three Run buttons, and its fill |
 | [tbscience.js](content/tbscience.js) | TB Science: the task name, status and task files, the findings (title, text, evidence, review), Missing issues, the Recommended fix, writing into contenteditables, highlights, 👍 Checked, done, and its fill; for the auto review, the page's state, its zip and its task links, as commands |
 | [tbscience-blind.js](content/tbscience-blind.js) | TB Science Blind: the four steps — task files, the axes and their routing, issues, step 3's quick check and finding cards read by the answers they offer, step 4 — and its fill; Submit blind review, Mark task done, the zip and the task list, as commands |
+| [ale.js](content/ale.js) | ALE_final_review: the task files read through the picker, the Guidelines and Diff tabs, the issues and Additional issues, and its fill; the page's state, an image and the Submit review report, as commands |
 | [telemanus-review.js](content/telemanus-review.js) | Telemanus's Review stage: the Review Decision group — the verdict, the notes box that follows it, the review time — read on a catch and written by the Reviewer tab's fill |
 | [main.js](content/main.js) | which project a page is, and the messages from the panel, looked up in `PAGE_PROJECTS` |
 
@@ -2025,11 +2101,13 @@ classic scripts sharing one global scope:
 | [telemanus-openended.js](panel/telemanus-openended.js) | Telemanus Open-ended's — the Content block, the include-the-form toggle, the three Run toggles, and the check results report |
 | [tbscience.js](panel/tbscience.js) | TB Science's — the Content block (status, task files, findings with their evidence, file contents), the include-contents and 👍 toggles, and the status lines |
 | [tbscience-blind.js](panel/tbscience-blind.js) | TB Science Blind's — the Content block (task, files, axes with their answers' meanings, issues, step 3, step 4), the include-contents, Submit and Mark done toggles, the status lines, and answering the page's confirm() before a submitting fill |
+| [ale.js](panel/ale.js) | ALE_final_review's — the Content block, the include-contents toggle and the status lines |
 | [main.js](panel/main.js) | the panel itself: tabs, the project chooser, Catch and Type, the per-tab session — it names no project |
 | [unzip.js](panel/unzip.js) | reading a zip in the panel, and a line diff |
 | [suitelife-auto.js](panel/suitelife-auto.js) | Suite Life's auto review: the reviewer folder, the zips, the review through the Claude API, the notes and their check, then fill, Submit and Continue, in a loop; its API, `.env` and folder helpers also serve TB Science |
 | [tbscience-auto.js](panel/tbscience-auto.js) | TB Science's auto review: the workspace, the task zip unpacked, the review and the writing through the Claude API, the voice gate, review.md and notes.md, then the fill, for one task or in a loop |
 | [tbscience-blind-auto.js](panel/tbscience-blind-auto.js) | TB Science Blind's auto review: the workspace, the zip into task/<name>/files/, steps 1 and 2 then step 3 through the Claude API, the voice gate at the workspace's limit, notes.md, blind_review.md and findings.md, Submit blind review and Mark task done, for one task or in a loop |
+| [ale-auto.js](panel/ale-auto.js) | ALE_final_review's auto review: the workspace, the files saved, the review and the writing through the Claude API, the voice rules, reviews/<task>.md, then the fill, up to the final report |
 
 To add a project: a `content/<name>.js` that registers a reader (and a filler,
 if it has one) in `PAGE_PROJECTS`, a `panel/<name>.js` that registers its

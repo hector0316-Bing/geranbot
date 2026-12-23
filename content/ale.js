@@ -1,0 +1,779 @@
+/* Criteria Catcher - page side: ALE_final_review.
+
+   An ALE Expert review page is the final review of one ALE task ("Chinese
+   cursive transcription"). It is a plain page, not a Snorkel form: the task's
+   name and what this review is to look at, the Task files (a picker showing
+   one file at a time, with Diff and Guidelines beside it), then "Issues &
+   fixes" - one folding block per proposed issue, of which the page keeps only
+   one open at a time - then Run details and Additional issues.
+
+   An issue carries its explanation, the evidence of two saved runs, the
+   proposed fix and its file change. It is answered with a severity and a
+   decision: Approve, Reject or Ask an expert (which takes an expertise and a
+   note). "Edit fix" opens the fix's wording and what it would improve.
+
+   Only a page with nothing answered has been seen. Not seen, and so handled
+   by what each control says it is, or left to the user: the "+ Add issue and
+   fix" form, the file editor behind "Suggest file edit", and what Submit
+   review shows. Nothing here attaches a file edit or returns a task, and a
+   submission is confirmed only when asked for (aleSubmit).
+
+   The page may draw an issue again after any answer, so an issue is looked up
+   afresh before each step and never held on to.
+
+   Needs core.js. */
+
+const ALE_ISSUE = 'details[data-pair]';
+const ALE_VOTES = { Accept: 'Approve', Reject: 'Reject', Route: 'Ask an expert' };
+
+const aleIssues = () => Array.from(document.querySelectorAll(`#items > ${ALE_ISSUE}`));
+const aleAdded = () => Array.from(document.querySelector('#added')?.children || []);
+
+function isAlePage() {
+  return !!document.querySelector('#items') && !!document.querySelector('#materials')
+    && !!document.querySelector('[data-do="submit"], #newPair');
+}
+
+/* ---------- reading text ---------- */
+
+// The lines of a code block. The page gives each its own span.line, with no
+// line break between them. A viewer that puts the line's number in an element
+// of its own has it taken off, but only when every line starts with its number.
+function aleCode(el) {
+  const rows = Array.from(el.querySelectorAll('.line'));
+  if (!rows.length) return (el.textContent || '').replace(/\r\n?/g, '\n');
+  const first = rows.map((r) => r.firstElementChild);
+  const from = Number(first[0]?.textContent);
+  const numbered = first.every((c, i) => c && c === rows[i].firstChild
+    && /^\s*\d+\s*$/.test(c.textContent) && Number(c.textContent) === from + i);
+  return rows.map((r) => {
+    if (!numbered) return r.textContent.replace(/\n$/, '');
+    const copy = r.cloneNode(true);
+    copy.firstElementChild.remove();
+    return copy.textContent.replace(/\n$/, '');
+  }).join('\n');
+}
+
+// A block as text, a line per paragraph, list item and table row. Read off
+// the nodes rather than innerText, which says little about a closed fold.
+const ALE_BLOCK = /^(P|DIV|LI|H[1-6]|TR|TABLE|SUMMARY|DETAILS|SECTION|ARTICLE|DL|DT|DD|UL|OL|BLOCKQUOTE)$/;
+function aleText(el) {
+  if (!el) return '';
+  let out = '';
+  const walk = (n) => {
+    if (n.nodeType === 3) { out += n.data.replace(/\s+/g, ' '); return; }
+    if (n.nodeType !== 1 || /^(SCRIPT|STYLE|BUTTON|TEXTAREA|SELECT|INPUT|IMG|SVG)$/i.test(n.tagName)) return;
+    if (n.tagName === 'BR') { out += '\n'; return; }
+    if (n.tagName === 'PRE') { out += `\n${aleCode(n)}\n`; return; }
+    const block = ALE_BLOCK.test(n.tagName);
+    if (block) out += '\n';
+    if (n.tagName === 'LI') out += '- ';
+    if (n.tagName === 'SMALL') out += ' ';
+    n.childNodes.forEach(walk);
+    if (/^T[DH]$/.test(n.tagName)) out += ' | ';
+    if (block) out += '\n';
+  };
+  walk(el);
+  return out.split('\n').map((l) => l.replace(/\s+$/, '').replace(/ \|$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/* ---------- reading an issue ---------- */
+
+function aleVoteOf(det) {
+  const on = det.querySelector('[data-vote][aria-pressed="true"]');
+  return on ? ALE_VOTES[on.dataset.vote] || on.dataset.vote : null;
+}
+
+const aleField = (det, name) => det.querySelector(`[data-field="${name}"]`);
+const aleValue = (det, name) => (aleField(det, name)?.value || '').trim();
+
+// What an issue still needs before the review can go in; empty when nothing.
+function aleLacks(det) {
+  const out = [];
+  if (!aleValue(det, 'severity')) out.push('severity');
+  const vote = aleVoteOf(det);
+  if (det.querySelector('[data-vote]') && !vote) out.push('decision');
+  if (vote === ALE_VOTES.Route) {
+    if (!aleValue(det, 'route')) out.push('expertise');
+    if (!aleValue(det, 'note')) out.push('note for the expert');
+  }
+  return out;
+}
+
+function aleReadIssue(det, i) {
+  const title = det.querySelector('.pairtitle')?.cloneNode(true);
+  title?.querySelectorAll('small').forEach((s) => s.remove());
+  const item = det.querySelector('article.item') || det;
+  const kid = (sel) => Array.from(item.children).find((c) => c.matches(sel)) || null;
+  const proof = item.querySelector('.finding-proof');
+  const diffs = [];
+  for (const pre of item.querySelectorAll('.proposal-preview pre')) {
+    diffs.push({ file: oneLine(pre.previousElementSibling?.textContent) || null, diff: aleCode(pre).trimEnd() });
+  }
+  return {
+    n: i + 1,
+    title: oneLine(title?.textContent) || null,
+    state: oneLine(det.querySelector('summary .badge')?.textContent) || null,
+    description: aleText(kid('div:not([class])')),
+    where: oneLine(kid('small')?.textContent) || null,
+    rule: oneLine(kid('.rule')?.textContent) || null,
+    observed: Array.from(proof?.children || []).filter((c) => c.tagName === 'P').map(aleText).join('\n\n'),
+    evidence: aleText(proof?.querySelector(':scope > details > .inner')),
+    fix: aleValue(det, 'fix') || aleText(item.querySelector('.fixtext p')),
+    effect: aleValue(det, 'effect') || aleText(item.querySelector('.outcome p')),
+    diffs,
+    fixState: oneLine(item.querySelector('[data-state]')?.textContent) || null,
+    attached: aleText(item.querySelector('[data-attachment]')) || null,
+    severity: aleValue(det, 'severity') || null,
+    decision: aleVoteOf(det),
+    route: aleValue(det, 'route') || null,
+    note: aleValue(det, 'note'),
+    lacks: aleLacks(det)
+  };
+}
+
+/* ---------- the added issue's form ----------
+   Not seen yet, so each control is known by its data-field, label and
+   placeholder. */
+
+function aleHint(ctl) {
+  const label = ctl.closest('label') || (ctl.id ? document.querySelector(`label[for="${CSS.escape(ctl.id)}"]`) : null);
+  const copy = label?.cloneNode(true);
+  copy?.querySelectorAll('select, textarea').forEach((x) => x.remove());
+  return [ctl.dataset.field, ctl.name, ctl.getAttribute('aria-label'), ctl.placeholder, copy?.textContent]
+    .filter(Boolean).join(' ').toLowerCase();
+}
+
+function aleAddedControls(el) {
+  const out = {};
+  const put = (role, ctl) => { if (!out[role]) out[role] = ctl; };
+  for (const ctl of el.querySelectorAll('textarea, select, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"])')) {
+    if (ctl.closest('.routebox')) continue;
+    const field = String(ctl.dataset.field || '').toLowerCase();
+    const hint = aleHint(ctl);
+    if (/^(severity|fix|effect|title)$/.test(field)) put(field, ctl);
+    else if (/sever/.test(hint)) put('severity', ctl);
+    else if (/\b(file|path|where|location|source)\b/.test(field) || (!field && /\b(file|path|location)\b/.test(hint))) put('file', ctl);
+    else if (/title|headline|short name/.test(hint)) put('title', ctl);
+    else if (/improve|effect|solve/.test(hint)) put('effect', ctl);
+    else if (/problem|issue|describe|description|finding|wrong|detail/.test(field || hint)) put('problem', ctl);
+    else if (/\bfix\b|change/.test(hint)) put('fix', ctl);
+    else if (/\b(file|path|where|location)\b/.test(hint)) put('file', ctl);
+  }
+  return out;
+}
+
+function aleReadAdded(el) {
+  const out = {};
+  for (const [role, ctl] of Object.entries(aleAddedControls(el))) out[role] = (ctl.value || '').trim();
+  if (!Object.keys(out).length) out.problem = aleText(el);
+  return out;
+}
+
+/* ---------- the task files ----------
+   The picker shows one file at a time, so reading them all means choosing
+   each in turn. The one that was open is chosen again afterwards. */
+
+const alePicker = () => document.querySelector('#picker');
+const aleTab = (name) => document.querySelector(`#tabs [data-do="tab:${name}"]`);
+const aleFilePaths = () => Array.from(alePicker()?.options || []).map((o) => o.value).filter(Boolean);
+
+// Do something that makes the page draw part of the materials again, and wait
+// until it has, and has gone quiet. Watching for the drawing itself, not for a
+// different text, since two files can say the same.
+async function aleRedraw(act, ready = () => true) {
+  const box = document.querySelector('#materials');
+  let last = 0;
+  const seen = new MutationObserver(() => { last = Date.now(); });
+  seen.observe(box, { childList: true, subtree: true, characterData: true });
+  try {
+    act();
+    const ok = await until(() => last && Date.now() - last >= 120 && ready(), { timeout: 10000, step: 40 });
+    return !!ok;
+  } finally {
+    seen.disconnect();
+  }
+}
+
+const aleWrap = () => document.querySelector('#materials .codewrap');
+const aleStillLoading = () => /^\s*(loading|opening|fetching)\b/i.test(aleWrap()?.textContent || '');
+
+async function aleShowTab(name) {
+  const tab = aleTab(name);
+  if (!tab) return false;
+  if (tab.classList.contains('selected')) return true;
+  return aleRedraw(() => tab.click());
+}
+
+async function aleShowFile(path) {
+  const picker = alePicker();
+  if (!picker) return false;
+  if (picker.value === path) return true;
+  const start = Date.now();
+  return aleRedraw(() => setDiscrete(picker, path), () => {
+    if (aleStillLoading() || !aleWrap()) return false;
+    // Nothing in it yet: still on its way, or an empty file.
+    if (!aleWrap().childNodes.length && Date.now() - start < 1500) return false;
+    const now = alePicker();
+    const img = aleWrap().querySelector('img');
+    return (!now || now.value === path) && (!img?.alt || img.alt === path);
+  });
+}
+
+function aleReadShown(path) {
+  const wrap = aleWrap();
+  if (!wrap) return { path, text: null, note: 'the page showed nothing' };
+  if (wrap.querySelector('img')) return { path, text: null, image: true };
+  const box = wrap.querySelector('textarea');
+  if (box) return { path, text: box.value };
+  const pre = wrap.querySelector('pre, code');
+  if (pre || wrap.querySelector('.line')) return { path, text: aleCode(pre || wrap) };
+  // Whatever the page says of a file it cannot show, or a viewer not seen yet.
+  return { path, text: null, note: aleText(wrap).slice(0, 300) || 'empty, or not shown by the page' };
+}
+
+// The Files tab as it was found: open or shut, which tab, which file.
+async function aleWithMaterials(fn) {
+  const box = document.querySelector('#materials');
+  const wasOpen = box.open;
+  const tab = document.querySelector('#tabs .selected')?.dataset.do?.replace('tab:', '') || 'Files';
+  box.open = true;
+  await aleShowTab('Files');
+  const file = alePicker()?.value;
+  try {
+    return await fn();
+  } finally {
+    await aleShowTab('Files');
+    if (file) await aleShowFile(file);
+    if (tab !== 'Files') await aleShowTab(tab);
+    box.open = wasOpen;
+  }
+}
+
+async function aleReadFiles() {
+  const files = [];
+  const paths = aleFilePaths();
+  for (const [i, path] of paths.entries()) {
+    checkCancelled();
+    progress = { index: i + 1, total: paths.length, phase: 'reading', unit: 'file', text: `Reading file ${i + 1} of ${paths.length}: ${path}` };
+    files.push(await aleShowFile(path) ? aleReadShown(path) : { path, text: null, note: 'the page did not open it' });
+  }
+  return files;
+}
+
+// The Guidelines and Diff tabs, as text.
+async function aleReadTab(name) {
+  if (!aleTab(name) || !await aleShowTab(name)) return null;
+  await until(() => !/^\s*loading/i.test(document.querySelector('#files')?.textContent || ''), { timeout: 5000 });
+  const copy = document.querySelector('#materials .inside-files')?.cloneNode(true);
+  copy?.querySelector('#tabs')?.remove();
+  return aleText(copy) || null;
+}
+
+// One image of the task, as base64, for the review model to look at.
+async function aleImage({ path }) {
+  return aleWithMaterials(async () => {
+    if (!await aleShowFile(path)) throw new Error(`The page did not open ${path}.`);
+    const img = aleWrap()?.querySelector('img');
+    if (!img) throw new Error(`${path} is not shown as an image.`);
+    const res = await fetch(img.src);
+    if (!res.ok) throw new Error(`${path} answered ${res.status}.`);
+    const blob = await res.blob();
+    const url = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
+    return { path, type: blob.type, size: blob.size, base64: url.slice(url.indexOf(',') + 1) };
+  });
+}
+
+/* ---------- catching ---------- */
+
+function aleHead() {
+  const info = document.querySelector('.taskinfo');
+  const line = oneLine(info?.querySelector('.eyebrow')?.textContent);
+  return {
+    task: oneLine(info?.querySelector('h1')?.textContent) || null,
+    number: line.match(/#\s*(\d+)/)?.[1] || null,
+    line: line || null,
+    brief: Array.from(info?.children || []).filter((c) => c.matches('strong, .callout, .muted')).map(aleText).filter(Boolean)
+  };
+}
+
+async function readAle(options = {}) {
+  if (!isAlePage()) throw new Error('No issues or task files on this page. Open an ALE task first (this may be the dashboard).');
+  const withContents = options.includeContents !== false;
+  const head = aleHead();
+
+  let files = aleFilePaths().map((path) => ({ path }));
+  let guidelines = null;
+  let diff = null;
+  if (withContents) {
+    if (busy) throw new Error('Already working. Press Stop first.');
+    busy = true;
+    cancelled = false;
+    try {
+      await aleWithMaterials(async () => {
+        files = await aleReadFiles();
+        guidelines = await aleReadTab('Guidelines');
+        diff = await aleReadTab('Diff');
+      });
+    } finally {
+      busy = false;
+      progress = null;
+    }
+  }
+
+  const runs = document.querySelector('#runs');
+  if (runs && !runs.open && withContents) {
+    runs.open = true; // its body is drawn only once it is opened
+    await until(() => document.querySelector('#runbody')?.childNodes.length, { timeout: 2500 });
+    await wait(settleMs);
+  }
+
+  const issues = aleIssues().map(aleReadIssue);
+  const added = aleAdded().map(aleReadAdded);
+  const content = {
+    ...head,
+    url: location.href,
+    files,
+    withContents,
+    guidelines,
+    diff,
+    issues,
+    added,
+    runsTitle: aleText(runs?.querySelector(':scope > summary')) || null,
+    runs: aleText(document.querySelector('#runbody')) || null
+  };
+  const answers = {
+    issues: issues.map((x) => {
+      const row = { n: x.n, severity: x.severity, decision: x.decision, fix: x.fix, effect: x.effect };
+      if (x.decision === ALE_VOTES.Route) Object.assign(row, { route: x.route, note: x.note });
+      return row;
+    }),
+    additional: added
+  };
+  return {
+    data: { project: 'ale', uid: head.number ? `#${head.number}` : head.task, task: head.task, content, answers },
+    meta: {
+      project: 'ale', issues: issues.length, done: issues.filter((x) => !x.lacks.length).length,
+      files: files.length, read: files.filter((f) => typeof f.text === 'string').length,
+      images: files.filter((f) => f.image).length, withContents
+    }
+  };
+}
+
+/* ---------- the answers, checked before anything is written ---------- */
+
+function aleDecision(v) {
+  const s = norm(v);
+  if (/^(approve|accept)/.test(s)) return 'Accept';
+  if (/^reject/.test(s)) return 'Reject';
+  if (/^(ask|route|expert)/.test(s)) return 'Route';
+  return null;
+}
+
+function aleOption(sel, v) {
+  const want = norm(v);
+  const opts = Array.from(sel?.options || []).filter((o) => o.value);
+  return opts.find((o) => norm(o.value) === want) || opts.find((o) => norm(o.textContent) === want) || null;
+}
+
+const ALE_ROW = ['n', 'severity', 'decision', 'fix', 'effect', 'route', 'note', 'reason'];
+const ALE_ADDED = ['title', 'file', 'problem', 'fix', 'effect', 'severity'];
+
+function aleNormalize(input) {
+  let data = typeof input === 'string' ? JSON.parse(input) : input;
+  if (data?.answers && typeof data.answers === 'object') data = data.answers;
+  if (Array.isArray(data)) data = { issues: data };
+  if (!data || typeof data !== 'object') throw new Error('JSON must be an object of answers, or a list of issues.');
+  const unknown = Object.keys(data).filter((k) => !['issues', 'additional'].includes(k));
+  const rows = (list, keys, what) => {
+    if (list === undefined || list === null) return [];
+    if (!Array.isArray(list)) throw new Error(`"${what}" must be a list.`);
+    return list.map((r, i) => {
+      if (!r || typeof r !== 'object') throw new Error(`${what} ${i + 1} must be an object.`);
+      const row = {};
+      for (const [k, v] of Object.entries(r)) {
+        if (!keys.includes(k)) unknown.push(`${what} ${i + 1} "${k}"`);
+        else if (v !== null && v !== undefined) row[k] = v;
+      }
+      return row;
+    });
+  };
+  const issues = rows(data.issues, ALE_ROW, 'issues');
+  issues.forEach((r, i) => { r.n = Number(r.n ?? i + 1); });
+  const additional = rows(data.additional, ALE_ADDED, 'additional')
+    .filter((r) => Object.values(r).some((v) => String(v).trim()));
+
+  const all = aleIssues();
+  const seen = new Set();
+  for (const r of issues) {
+    const det = all[r.n - 1];
+    if (!det) throw new Error(`There is no issue ${r.n}; the page has ${all.length}.`);
+    if (seen.has(r.n)) throw new Error(`Issue ${r.n} is answered twice.`);
+    seen.add(r.n);
+    if (r.severity !== undefined && !aleOption(aleField(det, 'severity'), r.severity)) {
+      throw new Error(`Issue ${r.n}: severity "${r.severity}" is not High, Medium, Low, No issue or Unsure.`);
+    }
+    if (r.decision !== undefined) {
+      const vote = aleDecision(r.decision);
+      if (!vote) throw new Error(`Issue ${r.n}: decision "${r.decision}" is not Approve, Reject or Ask an expert.`);
+      r.vote = vote;
+      if (vote === 'Route' && !(r.route && r.note)) {
+        throw new Error(`Issue ${r.n}: Ask an expert needs "route" (Coding or Domain) and "note".`);
+      }
+    }
+    if (r.route !== undefined && !aleOption(aleField(det, 'route'), r.route)) {
+      throw new Error(`Issue ${r.n}: route "${r.route}" is not Coding or Domain.`);
+    }
+  }
+  for (const [i, r] of additional.entries()) {
+    if (r.severity !== undefined && !/^(high|medium|low)$/i.test(r.severity)) {
+      throw new Error(`Additional issue ${i + 1}: severity "${r.severity}" is not High, Medium or Low.`);
+    }
+  }
+  return { issues, additional, unknown };
+}
+
+/* ---------- writing them ---------- */
+
+// A dialog the page puts up in answer to a press is the user's to answer.
+function aleCheckDialog() {
+  const d = document.querySelector('dialog[open]');
+  if (d) throw new Error(`The page is asking something, which is left to you: "${aleText(d).replace(/\s+/g, ' ').slice(0, 200)}"`);
+}
+
+async function aleOpen(get) {
+  const det = get();
+  if (det?.tagName === 'DETAILS' && !det.open) {
+    det.open = true; // the page shuts the one that was open
+    await wait(settleMs);
+  }
+  return get();
+}
+
+async function aleChoose(sel, value, base) {
+  const pick = aleOption(sel, value);
+  if (!pick) return false;
+  if (sel.value === pick.value) { unchanged(); return true; }
+  skippedWrite = false;
+  sel.scrollIntoView({ block: 'center' });
+  await wait(base * 4);
+  sel.focus({ preventScroll: true });
+  setDiscrete(sel, pick.value);
+  await wait(settleMs);
+  return true;
+}
+
+async function aleWriteBox(ctl, value, base, paste) {
+  if (ctl.tagName === 'SELECT') return aleChoose(ctl, value, base);
+  await (paste ? pasteInto : typeInto)(ctl, value, base);
+  await wait(settleMs);
+  return true;
+}
+
+async function applyAle(input, options = {}) {
+  if (busy) throw new Error('Already typing. Press Stop first.');
+  if (!isAlePage()) throw new Error('This does not look like an ALE task page.');
+  const a = aleNormalize(input);
+  if (!a.issues.length && !a.additional.length) throw new Error('No answers to write - give "issues" or "additional".');
+  aleCheckDialog();
+
+  const base = Math.max(0, Number(options.speed ?? 200));
+  const paste = options.entry === 'paste';
+  const gap = Math.max(0, Number(options.gap ?? 2000));
+  const total = a.issues.length + a.additional.length;
+  const missed = [];
+  const warnings = [];
+  let filled = 0;
+  let at = 0;
+
+  hiddenDuringRun = false;
+  settleMs = settleFor(gap);
+  busy = true;
+  cancelled = false;
+  stayAwake();
+
+  try {
+    for (const row of a.issues.sort((x, y) => x.n - y.n)) {
+      const name = `Issue ${row.n}`;
+      progress = { index: ++at, total, phase: 'writing', unit: 'issue', text: `${name} of ${aleIssues().length}…` };
+      const get = () => aleIssues()[row.n - 1];
+      const before = missed.length;
+      const step = async (fn) => {
+        checkCancelled();
+        await fn(await aleOpen(get));
+        aleCheckDialog();
+        await gapPause(gap);
+      };
+
+      // The fix's wording first: a decision is on the fix as revised.
+      for (const key of ['fix', 'effect']) {
+        if (row[key] === undefined || aleValue(get(), key) === String(row[key]).trim()) continue;
+        await step(async (det) => {
+          if (det.querySelector('[data-editarea]')?.hidden) {
+            det.querySelector('[data-editfix]')?.click();
+            await until(() => get()?.querySelector('[data-editarea]')?.hidden === false, { timeout: 3000 });
+          }
+          const box = aleField(get(), key);
+          if (!box || get().querySelector('[data-editarea]')?.hidden) { missed.push(`${name} "${key}" - Edit fix did not open`); return; }
+          await aleWriteBox(box, row[key], base, paste);
+        });
+      }
+
+      if (row.severity !== undefined) {
+        await step((det) => aleChoose(aleField(det, 'severity'), row.severity, base));
+      }
+
+      if (row.vote) {
+        await step(async (det) => {
+          const button = (d) => d?.querySelector(`[data-vote="${row.vote}"]`);
+          const on = () => button(get())?.getAttribute('aria-pressed') === 'true';
+          if (on()) { unchanged(); return; } // a second press could take it back
+          skippedWrite = false;
+          const btn = button(det);
+          if (!btn) { missed.push(`${name} decision - no ${ALE_VOTES[row.vote]} button`); return; }
+          btn.scrollIntoView({ block: 'center' });
+          await wait(base * 4);
+          btn.click();
+          await until(() => on() || document.querySelector('dialog[open]'), { timeout: 4000 });
+        });
+      }
+
+      if (row.vote === 'Route') {
+        for (const key of ['route', 'note']) {
+          await step(async (det) => {
+            const box = aleField(det, key);
+            if (!box) { missed.push(`${name} "${key}" - no such field`); return; }
+            await aleWriteBox(box, row[key], base, paste);
+          });
+        }
+      }
+
+      // Looked at again: the page may have redrawn it, or taken one back.
+      const det = get();
+      for (const key of ['fix', 'effect', 'severity', ...(row.vote === 'Route' ? ['route', 'note'] : [])]) {
+        if (row[key] === undefined || missed.some((m) => m.startsWith(`${name} "${key}"`))) continue;
+        const now = aleValue(det, key);
+        const ok = aleField(det, key)?.tagName === 'SELECT'
+          ? now === aleOption(aleField(det, key), row[key])?.value : now === String(row[key]).trim();
+        if (!ok) missed.push(`${name} "${key}" - the page did not keep it`);
+      }
+      if (row.vote && aleVoteOf(det) !== ALE_VOTES[row.vote]) missed.push(`${name} decision - the page did not keep ${ALE_VOTES[row.vote]}`);
+      if (missed.length === before) filled++;
+    }
+
+    for (const [i, row] of a.additional.entries()) {
+      const name = `Additional issue ${i + 1}`;
+      progress = { index: ++at, total, phase: 'writing', unit: 'issue', text: `${name} of ${a.additional.length}…` };
+      const before = missed.length;
+      // One already there with this title or problem is that issue, from an
+      // earlier fill; one with other words in it is someone's, and is left be.
+      const same = (el) => {
+        const has = aleReadAdded(el);
+        return ['title', 'problem'].some((k) => row[k] && has[k] && has[k].includes(String(row[k]).trim()));
+      };
+      const blank = (el) => {
+        const { title, problem, fix } = aleAddedControls(el);
+        const boxes = [title, problem, fix].filter(Boolean);
+        return boxes.length > 0 && boxes.every((c) => !c.value.trim());
+      };
+      let index = aleAdded().findIndex(same);
+      if (index < 0) index = aleAdded().findIndex(blank);
+      if (index < 0) {
+        const had = aleAdded().length;
+        const add = document.querySelector('#newPair');
+        add?.scrollIntoView({ block: 'center' });
+        await wait(settleMs);
+        add?.click();
+        await until(() => aleAdded().length > had || document.querySelector('dialog[open]'), { timeout: 4000 });
+        aleCheckDialog();
+        if (aleAdded().length <= had) { missed.push(`${name} - "+ Add issue and fix" added nothing under Additional issues`); continue; }
+        // The page may put the new one first or last: it is the blank one.
+        index = aleAdded().findIndex(blank);
+        if (index < 0) { missed.push(`${name} - its form was not recognised; fill it in by hand`); continue; }
+      }
+      const get = () => aleAdded()[index];
+      const roles = aleAddedControls(await aleOpen(get));
+      const want = { ...row };
+      // With no box of its own, the file and the title go with the problem.
+      const lead = [];
+      for (const key of ['title', 'file']) if (want[key] && !roles[key]) { lead.push(want[key]); delete want[key]; }
+      if (lead.length) want.problem = [...lead, want.problem].filter(Boolean).join('\n\n');
+      for (const key of ALE_ADDED) {
+        if (want[key] === undefined) continue;
+        checkCancelled();
+        const ctl = aleAddedControls(await aleOpen(get))[key];
+        if (!ctl) { missed.push(`${name} "${key}" - no such field on its form`); continue; }
+        if (ctl.tagName === 'SELECT' && !aleOption(ctl, want[key])) { missed.push(`${name} "${key}" - the page does not offer "${want[key]}"`); continue; }
+        await aleWriteBox(ctl, want[key], base, paste);
+        aleCheckDialog();
+        const now = aleAddedControls(get())[key]?.value || '';
+        if (norm(now) !== norm(want[key])) missed.push(`${name} "${key}" - the page did not keep it`);
+        await gapPause(gap);
+      }
+      if (get()?.querySelector('[data-vote]') && !aleVoteOf(get())) warnings.push(`${name} has a decision of its own, left to you.`);
+      if (missed.length === before) filled++;
+    }
+
+    // Answers save by themselves; Save draft is there for when the page has
+    // not said so.
+    const saved = () => /\bsaved\b/i.test(document.querySelector('#saving')?.textContent || '');
+    if (!await until(saved, { timeout: 4000, step: 100 })) {
+      document.querySelector('[data-do="save"]')?.click();
+      if (!await until(saved, { timeout: 6000, step: 100 })) warnings.push('The page has not said "Saved". Look before leaving it.');
+    }
+  } finally {
+    busy = false;
+    progress = null;
+    settleMs = SETTLE;
+    letSleep();
+  }
+
+  return { project: 'ale', requested: total, filled, missed, warnings, unknownKeys: a.unknown, ranInBackground: hiddenDuringRun, state: aleState() };
+}
+
+/* ---------- for the auto review ---------- */
+
+function aleState() {
+  const ale = isAlePage();
+  const all = ale ? aleIssues() : [];
+  const pending = all.map((d, i) => ({ n: i + 1, lacks: aleLacks(d) })).filter((x) => x.lacks.length);
+  return {
+    ale, url: location.href, ...(ale ? aleHead() : { task: null }),
+    issues: all.length, done: all.length - pending.length, pending,
+    allDone: ale && all.length > 0 && !pending.length
+  };
+}
+
+// What the report offers to choose: each radio group, select, set of toggle
+// buttons and checkbox, with its options by their wording.
+function aleReportChoices(d) {
+  const label = (x) => oneLine(x.closest('label')?.textContent
+    || (x.id && d.querySelector(`label[for="${CSS.escape(x.id)}"]`)?.textContent) || x.getAttribute('aria-label') || x.value);
+  const out = [];
+  const groups = new Map();
+  for (const r of d.querySelectorAll('input[type="radio"]')) groups.set(r.name, [...(groups.get(r.name) || []), r]);
+  for (const g of groups.values()) out.push({ made: g.some((r) => r.checked), options: g.map((r) => ({ text: label(r), pick: () => r.click(), on: () => r.checked })) });
+  for (const s of d.querySelectorAll('select')) {
+    out.push({
+      made: !!s.value,
+      options: Array.from(s.options).filter((o) => o.value).map((o) => ({ text: oneLine(o.textContent), pick: () => setDiscrete(s, o.value), on: () => s.value === o.value }))
+    });
+  }
+  const toggles = Array.from(d.querySelectorAll('button[aria-pressed]'));
+  if (toggles.length) {
+    const on = (b) => b.getAttribute('aria-pressed') === 'true';
+    out.push({ made: toggles.some(on), options: toggles.map((b) => ({ text: buttonText(b), pick: () => b.click(), on: () => on(b) })) });
+  }
+  for (const b of d.querySelectorAll('input[type="checkbox"]')) out.push({ box: b, made: b.checked, options: [{ text: label(b), pick: () => b.click(), on: () => b.checked }] });
+  return out;
+}
+
+// Submit review shows the report first, to be confirmed. The report has not
+// been seen, so it is confirmed only when everything it asks is understood:
+// Hold, which is set as the review decided, and one button that confirms. A
+// box to tick that is not Hold is a statement by the reviewer, and is theirs
+// to make. Anything else leaves the report open, with the reason.
+async function aleSubmit({ hold = false, reason = '' } = {}) {
+  const s = aleState();
+  if (!s.allDone) throw new Error('Not every issue is answered yet.');
+  aleCheckDialog();
+  const btn = document.querySelector('[data-do="submit"]');
+  if (!btn || btn.disabled) throw new Error('Submit review cannot be pressed.');
+  btn.click();
+  const report = () => document.querySelector('dialog[open]');
+  if (!await until(report, { timeout: 8000 })) {
+    return { submitted: false, why: 'Submit review was pressed, but no report was seen. Look at the page', toast: oneLine(document.querySelector('#toast')?.textContent) };
+  }
+  await wait(600);
+  const seen = { text: aleText(report()), html: report().outerHTML };
+  const leave = (why) => ({ submitted: false, why, ...seen });
+
+  const isHold = (o) => /\bhold\b/i.test(o.text) && !/\b(no|not|without|don['’]t)\b/i.test(o.text);
+  const at = aleReportChoices(report()).findIndex((c) => c.options.some(isHold));
+  if (hold && at < 0) return leave('the review says Hold, and no Hold choice was recognised on the report');
+  if (at >= 0) {
+    const find = () => {
+      const c = aleReportChoices(report())[at];
+      const fits = c?.options.filter((o) => isHold(o) === hold) || [];
+      return { box: c?.box, one: fits.length === 1 ? fits[0] : null };
+    };
+    const { box, one } = find();
+    if (box && !hold) { if (box.checked) return leave('Hold is already ticked, and the review does not ask for it'); } else {
+      if (!one) return leave('it was not clear which choice on the report to make beside Hold');
+      if (!one.on()) one.pick();
+      await wait(400);
+      if (!report() || !find().one?.on()) return leave(`the report did not keep "${one.text}"`);
+    }
+  }
+  if (hold) {
+    const why = Array.from(report().querySelectorAll('textarea')).find((t) => isVisible(t) && !t.value.trim() && /hold|reason|why|note/.test(aleHint(t)));
+    if (why && reason) await pasteInto(why, reason, 50);
+  }
+  const open = aleReportChoices(report()).find((c, i) => !c.made && i !== at);
+  if (open) return leave(`the report asks something only you can answer: "${open.options.map((o) => o.text).join(' / ').slice(0, 160)}"`);
+  if (Array.from(report().querySelectorAll('textarea[required], input[required]')).some((x) => isVisible(x) && !x.value.trim())) {
+    return leave('the report has a required box that is still empty');
+  }
+  const go = Array.from(report().querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled
+    && !b.hasAttribute('aria-pressed') && /^(yes, )?(confirm|submit|send)\b/i.test(buttonText(b)));
+  if (go.length !== 1) return leave(go.length ? 'more than one button on the report could be the one that confirms' : 'no button that confirms was recognised on the report');
+  go[0].click();
+  // Sent when the page says so, or has gone on from the task.
+  const sent = () => !isAlePage() || /\bsubmitted\b/i.test(`${document.querySelector('#toast')?.textContent || ''} ${report()?.textContent || ''}`);
+  if (await until(sent, { timeout: 20000, step: 200 })) return { submitted: true, ...seen };
+  return leave(`"${buttonText(go[0])}" was pressed, but the page has not said the review was submitted. Look at the page`);
+}
+
+// From the homepage: the first Claim on the task list, the prompt it may put
+// up, and the task's page. Neither the list nor the prompt has been seen (the
+// user described the list), so an unclear prompt is left open, unanswered.
+async function aleClaim() {
+  const claims = () => Array.from(document.querySelectorAll('button, a[href], [role="button"]'))
+    .filter((b) => isVisible(b) && !b.disabled && /^claim(?!ed)\b/i.test(buttonText(b)));
+  const prompt = () => document.querySelector('dialog[open]');
+  const leave = (why) => ({ claimed: false, why, html: document.body.outerHTML.slice(0, 400000) });
+  if (isAlePage()) {
+    // Submitting is expected to go home by itself; the page's own link if not.
+    if (!await until(() => !isAlePage(), { timeout: 8000, step: 200 })) {
+      if (prompt()) return leave('a dialog is still open on the task page');
+      document.querySelector('[data-do="back"]')?.click();
+    }
+  }
+  if (!await until(() => !isAlePage() && claims().length, { timeout: 20000, step: 250 })) {
+    return isAlePage() ? leave('the page did not go back to the task list') : { ...leave('no task with a Claim button is on the list'), none: true };
+  }
+  if (prompt()) return leave('a dialog is open over the task list');
+  const btn = claims()[0];
+  btn.scrollIntoView({ block: 'center' });
+  await wait(400);
+  btn.click();
+  await until(() => prompt() || isAlePage(), { timeout: 15000, step: 100 });
+  if (prompt()) {
+    await wait(400);
+    if (aleReportChoices(prompt()).some((c) => !c.made)) return leave('the claim prompt asks something only you can answer');
+    const go = Array.from(prompt().querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled
+      && /^(yes|claim|start|confirm|continue)\b/i.test(buttonText(b)));
+    if (go.length !== 1) return leave('it was not clear which button of the claim prompt to press');
+    go[0].click();
+  }
+  if (!await until(() => isAlePage() && !prompt(), { timeout: 20000, step: 200 })) return leave('Claim was pressed, but the task did not open');
+  return { claimed: true, task: aleHead().task };
+}
+
+/* ---------- registration ---------- */
+
+PAGE_PROJECTS.ale = {
+  detect: () => (isAlePage() ? 'its issues and task files' : null),
+  read: readAle,
+  apply: applyAle,
+  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim },
+  ping: () => {
+    const s = aleState();
+    return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };
+  }
+};

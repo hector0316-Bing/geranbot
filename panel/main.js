@@ -36,6 +36,7 @@ const PAGE_SCRIPTS = [
   'content/telemanus-openended.js',
   'content/tbscience.js',
   'content/tbscience-blind.js',
+  'content/ale.js',
   'content/main.js'
 ];
 
@@ -66,9 +67,9 @@ const TABS = [['tabCatch', 'viewCatch'], ['tabInput', 'viewInput'], ['tabAuto', 
 function showTab(which) {
   // A project with nothing to type in has no Input tab to be on.
   if (PROJECTS[project]?.readOnly) which = 'tabCatch';
-  // The auto review belongs to Suite Life's Reviewer stage, TB Science and TB Science Blind.
+  // The auto review belongs to Suite Life's Reviewer stage, TB Science, TB Science Blind and ALE.
   if (which === 'tabAuto' && !(project === 'suitelife' && slStage() === 'review')
-    && project !== 'tbscience' && project !== 'tbblind') which = 'tabCatch';
+    && project !== 'tbscience' && project !== 'tbblind' && project !== 'ale') which = 'tabCatch';
   for (const [tabId, viewId] of TABS) {
     const on = tabId === which;
     $(tabId).setAttribute('aria-selected', String(on));
@@ -401,12 +402,13 @@ catchBtn.addEventListener('click', async () => {
 /* ---------- type into page ---------- */
 
 // An auto review going in this panel (Suite Life, TB Science, TB Science
-// Blind) keeps Catch to itself, whatever the page's own fill is doing.
+// Blind, ALE) keeps Catch to itself, whatever the page's own fill is doing.
 // (Their scripts load after this one, hence typeof.)
 function autoRunning() {
   return !!((typeof slaRun !== 'undefined' && slaRun)
     || (typeof tbaRun !== 'undefined' && tbaRun)
-    || (typeof tbbaRun !== 'undefined' && tbbaRun));
+    || (typeof tbbaRun !== 'undefined' && tbbaRun)
+    || (typeof aleRun !== 'undefined' && aleRun));
 }
 
 function setRunning(on) {
