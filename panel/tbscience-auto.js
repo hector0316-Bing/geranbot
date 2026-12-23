@@ -41,7 +41,7 @@ const TBA_DEFAULTS = {
   TB_REVIEW_EFFORT: 'high',
   TB_MAX_TURNS: '120',
   TB_RETRY_MINUTES: '10',
-  TB_LIST_WAIT_SECONDS: '60'
+  TB_LIST_MAX_WAIT_SECONDS: '300'
 };
 
 const TBA_TASK_DIR = 'task';
@@ -370,29 +370,38 @@ function tbaLooksFinished(link) {
   return /\b100\s*%|\bcompleted?\b|\bfinished\b|✓|✔/i.test(String(link.context || ''));
 }
 
-// All tasks loads each task's status late: read at once, a task already
-// checked can still show as not reviewed, and gets opened again. So the list
-// is read only once the page has been open a minute (TB_LIST_WAIT_SECONDS),
-// and then twice, 5 s apart, until two reads agree.
-async function tbaSettledList(cfg, s) {
-  const wait = Math.max(0, Number(cfg.TB_LIST_WAIT_SECONDS ?? 60) || 0) * 1000;
-  const left = wait - (Number(s.openFor) || 0);
-  if (left > 1000) {
-    tbaLog(`All tasks is open; giving the task statuses ${Math.round(left / 1000)} s to load before choosing.`);
-    await tbaSleep(left);
+// All tasks shows each task's "11/11 checked" count only once it has fully
+// loaded; until then a row has its name and severity pills alone, and a task
+// already checked looks like one still to do. So a task is chosen only once
+// every task row - a row with severity pills - shows its count, however long
+// the page takes. A list that has not got there in TB_LIST_MAX_WAIT_SECONDS
+// (300) is given back as null, to be reloaded.
+function tbaTaskRows(links) {
+  const pilled = links.filter((l) => Object.keys(l.severities || {}).length);
+  return pilled.length ? pilled : links;
+}
+
+async function tbaLoadedList(cfg) {
+  const max = Math.max(30, Number(cfg.TB_LIST_MAX_WAIT_SECONDS) || 300) * 1000;
+  const start = Date.now();
+  const hasCount = (l) => l.total !== null && l.total !== undefined;
+  let logged = false;
+  for (;;) {
+    tbaCheckStop();
+    let rows = [];
+    try { rows = tbaTaskRows((await tbaCommand('taskLinks')).links); } catch { /* still loading */ }
+    const counted = rows.filter(hasCount).length;
+    if (rows.length && counted === rows.length) {
+      if (logged) tbaLog(`All tasks has loaded: all ${rows.length} tasks show their checked count.`);
+      return rows;
+    }
+    const text = rows.length
+      ? `Waiting for All tasks to finish loading: ${counted} of ${rows.length} tasks show their checked count…`
+      : 'Waiting for the task list to appear on All tasks…';
+    if (!logged) { tbaLog(text); logged = true; } else if (tbaRun?.step) { tbaRun.step.text = text; tbaRender(); }
+    if (Date.now() - start > max) return null;
+    await tbaSleep(2000);
   }
-  const read = async () => (await tbaCommand('taskLinks')).links;
-  const sig = (links) => links.map((l) => `${l.href} ${l.checked}/${l.total} ${l.context}`).join('\n');
-  let links = await read();
-  for (let i = 0; i < 12; i++) {
-    await tbaSleep(5000);
-    const again = await read();
-    if (sig(again) === sig(links)) return again;
-    links = again;
-    if (i === 0) tbaLog('The task statuses are still changing; waiting for them to settle…');
-  }
-  tbaLog('The task statuses kept changing for a minute; going by the latest read.');
-  return links;
 }
 
 // Which task on "All tasks" to open: the first, top down, not complete and
@@ -453,7 +462,13 @@ async function tbaReachTask(cfg, loop) {
 
     // The index, or some other page of the site.
     tbaRun.indexUrl = tbaRun.indexUrl || s.url;
-    const links = await tbaSettledList(cfg, s);
+    const links = await tbaLoadedList(cfg);
+    if (!links) {
+      tbaLog(`All tasks did not finish loading in ${Math.round((Number(cfg.TB_LIST_MAX_WAIT_SECONDS) || 300) / 60)} min; reloading it.`);
+      await chrome.tabs.reload(tbaRun.tabId);
+      await tbaSleep(2000);
+      continue;
+    }
     const { next, summary, label } = tbaPickTask(links, tbaRun.visited);
     tbaLog(`All tasks: ${summary}.`);
     if (next) {

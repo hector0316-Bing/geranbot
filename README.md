@@ -1757,10 +1757,12 @@ Unticked, it reviews one task and stops. Its code is in
 7. With **Go on to the next task** ticked, after the wait under **Next task
    after**, **All tasks** (the task page's back link) is opened and its list
    read: each task's name, its severity counts and its `11/11 checked` count,
-   taken from that task's own row. The statuses load late, and read at once a
-   task already checked can still show as not reviewed, so the list is read
-   only once the page has been open a minute (`TB_LIST_WAIT_SECONDS`, 60), and
-   then again every 5 s until two reads agree. The first task from the top that is not
+   taken from that task's own row. The page shows the checked counts only once
+   it has fully loaded, and before that a task already checked looks like one
+   still to do, so no task is chosen until every task row (a row with severity
+   pills) shows its count, however long that takes; the strip under Start says
+   how many do so far. A list still not loaded after 5 minutes
+   (`TB_LIST_MAX_WAIT_SECONDS`, 300) is reloaded. The first task from the top that is not
    complete (fewer checked than it has findings) and not tried in this run is
    opened, and the review starts again at 1. The run can also be started on
    All tasks itself, or on a task that is already complete. When every task

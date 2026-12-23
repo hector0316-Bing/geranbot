@@ -1427,9 +1427,7 @@ function tbsState() {
     findings: all.length,
     done,
     allDone: tbs && done === all.length && (!missing || tbsBlockDone(missing)) && (!fix || tbsBlockDone(fix)),
-    indexUrl: document.querySelector('a.back[href]')?.href || null,
-    // How long this page has been open, in ms: the list's statuses load late.
-    openFor: Math.round(performance.now())
+    indexUrl: document.querySelector('a.back[href]')?.href || null
   };
 }
 
