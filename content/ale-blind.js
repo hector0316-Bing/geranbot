@@ -1,0 +1,362 @@
+/* Criteria Catcher - page side: ALE_blind_review.
+
+   An ALE "Expert investigation" page asks one question about one ALE task:
+   the question and what to check, How to investigate, the Task files (a
+   picker showing one file at a time), what happened in the saved runs, and
+   Your assessment - Decision, Severity, the reason, and a last box whose
+   label follows the decision.
+
+   Severity is greyed out until a decision is chosen. Seen only with nothing
+   answered: how the form looks once sent, and the page before the task is
+   claimed, are not known.
+
+   Nothing here presses Submit assessment or Return to pool, or answers "Still
+   working on this question?", which only the reviewer can.
+
+   Needs core.js, and ale.js for aleText, aleCode, aleOption, aleDialog and
+   aleHold. */
+
+const ALB_DECISIONS = ['Issue', 'No issue', 'Unsure'];
+const ALB_SEVERITIES = ['High', 'Medium', 'Low'];
+const ALB_FIELDS = ['decision', 'severity', 'reason', 'fix'];
+
+const albForm = () => document.querySelector('#inv-form');
+const albCtl = (name) => albForm()?.querySelector(`[name="${name}"]`) || null;
+const albValue = (name) => (albCtl(name)?.value || '').trim();
+const albPicker = () => document.querySelector('#inv-file');
+const albView = () => document.querySelector('#inv-view');
+
+const isAlbPage = () => !!(albForm() || (albPicker() && albView()));
+
+/* ---------- the task files ---------- */
+
+// Each option of the picker, with its path. The button beside it carries the
+// full path in its title, should the option ever show less.
+function albFiles() {
+  return Array.from(albPicker()?.options || []).filter((o) => o.value).map((o) => {
+    const button = document.querySelector(`button[data-ref="${CSS.escape(o.value)}"]`);
+    return { ref: o.value, path: oneLine(button?.title) || oneLine(o.textContent) };
+  });
+}
+
+function albLoading() {
+  const view = albView();
+  return !view || view.getAttribute('aria-busy') === 'true'
+    || (!view.querySelector('pre, table, img') && /^\s*(loading|opening|fetching|reading|please wait)\b/i.test(view.textContent));
+}
+
+// Show one file, and wait until the page has drawn it and gone quiet. The
+// drawing itself is watched for, since two files can hold the same text.
+async function albShow(ref) {
+  const view = albView();
+  const picker = albPicker();
+  if (!view || !picker) return false;
+  let last = 0;
+  const start = Date.now();
+  const seen = new MutationObserver(() => { last = Date.now(); });
+  // The parent, in case the page puts a new view in the old one's place.
+  seen.observe(view.parentElement, { childList: true, subtree: true, characterData: true });
+  try {
+    // Chosen already: only its button makes the page draw it again.
+    const same = picker.value === ref;
+    if (same) document.querySelector(`button[data-ref="${CSS.escape(ref)}"]`)?.click();
+    else setDiscrete(picker, ref);
+    return !!await until(() => {
+      if (albLoading()) return false;
+      const empty = !albView().textContent.trim() && !albView().querySelector('img');
+      if (empty && Date.now() - start < 2500) return false; // on its way, or an empty file
+      if (last) return Date.now() - last >= 200;
+      return same && Date.now() - start > 2500; // nothing to redraw: it is what is shown
+    }, { timeout: 15000, step: 40 });
+  } finally {
+    seen.disconnect();
+  }
+}
+
+const albCell = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+
+function albReadShown(path) {
+  const view = albView();
+  if (view.querySelector('img')) return { path, text: null, image: true };
+  const pre = view.querySelector('pre');
+  if (pre) return { path, text: aleCode(pre) };
+  const table = view.querySelector('table');
+  if (table) {
+    // A CSV drawn as a table goes back to being one.
+    return { path, text: `${Array.from(table.rows).map((r) => Array.from(r.cells).map((c) => albCell(oneLine(c.textContent))).join(',')).join('\n')}\n` };
+  }
+  return { path, text: null, note: aleText(view).slice(0, 300) || 'empty, or not shown by the page' };
+}
+
+// The view put back as it was found, known by what it showed.
+async function albWithView(fn) {
+  const before = albView()?.textContent;
+  const value = albPicker()?.value;
+  const shown = new Map();
+  try {
+    return await fn(shown);
+  } finally {
+    const ref = Array.from(shown).find(([, text]) => norm(text) === norm(before))?.[0] || value;
+    if (ref && before?.trim()) await albShow(ref);
+  }
+}
+
+async function albReadFiles() {
+  const list = albFiles();
+  const files = [];
+  await albWithView(async (shown) => {
+    for (const [i, f] of list.entries()) {
+      checkCancelled();
+      progress = { index: i + 1, total: list.length, phase: 'reading', unit: 'file', text: `Reading file ${i + 1} of ${list.length}: ${f.path}` };
+      if (!await albShow(f.ref)) { files.push({ path: f.path, text: null, note: 'the page did not open it' }); continue; }
+      let got = albReadShown(f.path);
+      const twin = () => got.text && files.find((x) => x.text === got.text);
+      if (twin()) {
+        // Word for word an earlier file: looked at once more, in case the
+        // page was still showing that one.
+        await wait(1500);
+        got = albReadShown(f.path);
+        if (twin()) got.sameAs = twin().path;
+      }
+      shown.set(f.ref, albView().textContent);
+      files.push(got);
+    }
+  });
+  return files;
+}
+
+// One image of the task, as base64, for the review model to look at.
+async function albImage({ path }) {
+  const file = albFiles().find((f) => f.path === path);
+  if (!file) throw new Error(`There is no ${path} on the page.`);
+  return albWithView(async () => {
+    const img = await albShow(file.ref) && albView().querySelector('img');
+    if (!img) throw new Error(`${path} is not shown as an image.`);
+    const res = await fetch(img.src);
+    if (!res.ok) throw new Error(`${path} answered ${res.status}.`);
+    const blob = await res.blob();
+    const url = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
+    return { path, type: blob.type, size: blob.size, base64: url.slice(url.indexOf(',') + 1) };
+  });
+}
+
+/* ---------- catching ---------- */
+
+function albHead() {
+  const sheet = document.querySelector('#page .sheet') || document.querySelector('#page') || document.body;
+  const line = oneLine(sheet.querySelector('.eyebrow')?.textContent);
+  return {
+    task: oneLine(sheet.querySelector('h1')?.textContent) || null,
+    number: line.match(/#\s*(\d+)/)?.[1] || null,
+    line: line || null,
+    about: oneLine(sheet.querySelector(':scope > .spread .muted')?.textContent) || null
+  };
+}
+
+function albAnswers() {
+  return Object.fromEntries(ALB_FIELDS.map((k) => [k, albValue(k) || null]));
+}
+
+function albState() {
+  const on = isAlbPage();
+  const answers = albAnswers();
+  return {
+    aleblind: on, url: location.href, ...(on ? albHead() : { task: null }), answers,
+    canFill: !!albCtl('decision') && !albCtl('decision').disabled && !albCtl('reason')?.disabled && !albCtl('reason')?.readOnly,
+    answered: !!(answers.decision && answers.reason)
+  };
+}
+
+async function readAlb(options = {}) {
+  if (!isAlbPage()) throw new Error('No question or assessment form on this page. Open an ALE investigation first (this may be the dashboard).');
+  const withContents = options.includeContents !== false;
+  let files = albFiles().map((f) => ({ path: f.path }));
+  if (withContents) {
+    if (busy) throw new Error('Already working. Press Stop first.');
+    busy = true;
+    cancelled = false;
+    try { files = await albReadFiles(); } finally { busy = false; progress = null; }
+  }
+
+  // The cards, by what each holds: the question is the first plain one, the
+  // rest (the saved runs, and any not seen yet) are kept under their titles.
+  const fileCard = albView()?.closest('.card');
+  const cards = Array.from(document.querySelectorAll('#page .card'))
+    .filter((c) => c !== fileCard && c !== albForm() && !c.parentElement.closest('.card'));
+  const section = (c) => {
+    const copy = c.cloneNode(true);
+    const head = copy.querySelector('h2, summary');
+    const title = oneLine(head?.textContent);
+    head?.remove();
+    return { title, text: aleText(copy) };
+  };
+  const question = cards.find((c) => c.tagName !== 'DETAILS' && c.querySelector('.callout')) || cards.find((c) => c.tagName !== 'DETAILS');
+  const guide = cards.find((c) => c.tagName === 'DETAILS');
+  const head = albHead();
+  const asked = question ? section(question) : { title: null, text: '' };
+  const content = {
+    ...head,
+    url: location.href,
+    question: asked.title,
+    brief: asked.text,
+    guide: guide ? section(guide).text : null,
+    sections: cards.filter((c) => c !== question && c !== guide).map(section),
+    files,
+    withContents,
+    severityGuide: aleText(document.querySelector('#inv-guide')) || null,
+    lastLabel: oneLine(document.querySelector('#inv-fix-label')?.textContent) || null
+  };
+  return {
+    data: { project: 'aleblind', uid: head.number ? `#${head.number}` : head.task, task: head.task, content, answers: albAnswers() },
+    meta: {
+      project: 'aleblind', files: files.length, read: files.filter((f) => typeof f.text === 'string').length,
+      images: files.filter((f) => f.image).length, withContents
+    }
+  };
+}
+
+/* ---------- writing the answers ---------- */
+
+function albNormalize(input) {
+  let data = typeof input === 'string' ? JSON.parse(input) : input;
+  if (data?.answers && typeof data.answers === 'object') data = data.answers;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('JSON must be an object of answers.');
+  const unknown = Object.keys(data).filter((k) => !ALB_FIELDS.includes(k));
+  const a = {};
+  for (const k of ALB_FIELDS) {
+    if (data[k] === undefined || data[k] === null || !String(data[k]).trim()) continue;
+    a[k] = String(data[k]).trim();
+  }
+  const pick = (list, v) => list.find((x) => norm(x) === norm(v));
+  if (a.decision) {
+    const d = pick(ALB_DECISIONS, a.decision);
+    if (!d) throw new Error(`decision "${a.decision}" is not Issue, No issue or Unsure.`);
+    a.decision = d;
+  }
+  const decision = a.decision || albValue('decision');
+  if (a.severity) {
+    const s = pick([...ALB_SEVERITIES, 'No issue'], a.severity);
+    if (!s) throw new Error(`severity "${a.severity}" is not High, Medium or Low.`);
+    if (!decision) throw new Error('A severity needs a decision first: the page keeps it greyed out until then.');
+    if ((s === 'No issue') !== (decision === 'No issue')) throw new Error(`severity "${s}" does not go with the decision "${decision}".`);
+    a.severity = s;
+  }
+  const least = albCtl('reason')?.minLength > 0 ? albCtl('reason').minLength : 30;
+  if (a.reason && a.reason.length < least) throw new Error(`"reason" must be at least ${least} characters.`);
+  return { a, decision, unknown };
+}
+
+async function applyAlb(input, options = {}) {
+  if (busy) throw new Error('Already typing. Press Stop first.');
+  if (!isAlbPage()) throw new Error('This does not look like an ALE investigation page.');
+  if (!albState().canFill) throw new Error('The assessment form cannot be filled: the task may not be claimed yet, or is already submitted.');
+  const { a, decision, unknown } = albNormalize(input);
+  // With No issue the page may set the severity itself. If it leaves the
+  // required select open and empty, its own "No issue" is the answer.
+  const settle = decision === 'No issue' && !a.severity;
+  const keys = ALB_FIELDS.filter((k) => a[k] !== undefined);
+  if (!keys.length) throw new Error('No answers to write - give "decision", "severity", "reason" or "fix".');
+
+  const check = async () => {
+    const d = await aleDialog();
+    if (d.open) throw new Error(`The page is asking something, which is left to you: "${d.text}"`);
+  };
+  await check();
+
+  const base = Math.max(0, Number(options.speed ?? 200));
+  const paste = options.entry !== 'type';
+  const gap = Math.max(0, Number(options.gap ?? 2000));
+  const missed = [];
+  const warnings = [];
+  hiddenDuringRun = false;
+  settleMs = settleFor(gap);
+  busy = true;
+  cancelled = false;
+  stayAwake();
+
+  const choose = async (name, value) => {
+    // Severity opens only once the page has taken the decision in.
+    await until(() => albCtl(name) && !albCtl(name).disabled, { timeout: 3000 });
+    const sel = albCtl(name);
+    const opt = aleOption(sel, value);
+    if (!opt) return `the page does not offer "${value}"`;
+    if (sel.value === opt.value) { unchanged(); return null; }
+    if (sel.disabled) return 'the page keeps it greyed out';
+    skippedWrite = false;
+    sel.scrollIntoView({ block: 'center' });
+    await wait(base * 4);
+    sel.focus({ preventScroll: true });
+    setDiscrete(sel, opt.value);
+    await wait(settleMs);
+    return null;
+  };
+
+  try {
+    for (const [i, key] of keys.entries()) {
+      checkCancelled();
+      progress = { index: i + 1, total: keys.length, phase: 'writing', unit: 'answer', text: `Writing ${key}, ${i + 1} of ${keys.length}…` };
+      const ctl = albCtl(key);
+      let wrong = null;
+      if (!ctl) wrong = 'no such field on the page';
+      else if (ctl.tagName === 'SELECT') wrong = await choose(key, a[key]);
+      else { await (paste ? pasteInto : typeInto)(ctl, a[key], base); await wait(settleMs); }
+      if (wrong) missed.push(`"${key}" - ${wrong}`);
+      if (key === 'decision' && settle && !wrong) {
+        await wait(400);
+        const sev = albCtl('severity');
+        if (sev && !sev.disabled && sev.value !== 'No issue') {
+          const bad = await choose('severity', 'No issue');
+          if (bad) missed.push(`"severity" - ${bad}`);
+        }
+      }
+      await check();
+      await gapPause(gap);
+    }
+
+    // Read back at the end, once the page has had its say on all of them.
+    for (const key of keys) {
+      if (missed.some((m) => m.startsWith(`"${key}"`))) continue;
+      const ctl = albCtl(key);
+      const want = ctl?.tagName === 'SELECT' ? aleOption(ctl, a[key])?.value : a[key];
+      if (albValue(key).replace(/\r\n?/g, '\n') !== want) missed.push(`"${key}" - the page did not keep it`);
+    }
+
+    // It reads "Saved" before anything is written too, so it is given a
+    // moment to notice; Save draft is there for when it does not say so.
+    const saved = () => /^\s*(draft |all changes )?saved\b/i.test(document.querySelector('#inv-state')?.textContent || '');
+    await wait(1200);
+    if (!await until(saved, { timeout: 5000, step: 100 })) {
+      document.querySelector('#inv-save')?.click();
+      if (!await until(saved, { timeout: 6000, step: 100 })) warnings.push('The page has not said "Saved". Press Save draft before leaving it.');
+    }
+    const says = oneLine(document.querySelector('#inv-feedback')?.textContent);
+    if (says) warnings.push(`The page says: ${says}`);
+  } finally {
+    busy = false;
+    progress = null;
+    settleMs = SETTLE;
+    letSleep();
+  }
+  return {
+    project: 'aleblind', requested: keys.length, filled: keys.length - keys.filter((k) => missed.some((m) => m.startsWith(`"${k}"`))).length,
+    missed, warnings, unknownKeys: unknown, ranInBackground: hiddenDuringRun, state: albState()
+  };
+}
+
+/* ---------- registration ---------- */
+
+PAGE_PROJECTS.aleblind = {
+  detect: () => (isAlbPage() ? 'its question and assessment form' : null),
+  read: readAlb,
+  apply: applyAlb,
+  commands: { state: async () => albState(), image: albImage, dialog: aleDialog, hold: async (a) => aleHold(a) },
+  ping: () => {
+    const s = albState();
+    return { aleblind: s.aleblind ? { task: s.task, number: s.number, answered: s.answered } : null };
+  }
+};

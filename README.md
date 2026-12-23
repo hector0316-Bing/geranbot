@@ -2,7 +2,7 @@
 
 Chrome extension (MV3) that runs in the browser's **side panel**. It reads a
 task page into one copyable block, and writes an answer back into it one field
-at a time, at a human pace. Eleven projects are handled: **Geranium**'s criteria
+at a time, at a human pace. Twelve projects are handled: **Geranium**'s criteria
 and rubric pages, **Rudder**'s preference comparisons, **Terminus-3rd**'s
 Terminal Bench 3.0 tasks, which are only read, **Copperhead**'s asset and
 workflow validation reviews, **Suite Life**'s coding-task reviews, at
@@ -10,7 +10,8 @@ both their Submission and their Review stage, **Gondolin**'s Office
 template redesign tasks, **Telemanus**'s video question tasks, and
 **Telemanus Open-ended**'s open video question tasks, **TB Science**'s
 final reviews of Terminal Bench science tasks, **TB Science Blind**'s blind
-reviews of them, and **ALE_final_review**'s final reviews of ALE tasks.
+reviews of them, **ALE_final_review**'s final reviews of ALE tasks, and
+**ALE_blind_review**'s one-question investigations of them.
 
 ## Install
 
@@ -27,7 +28,7 @@ the page scrolls. Drag its inner edge to resize. Needs Chrome 116 or newer.
 Nothing runs until you open the panel — the page script is injected on demand
 under `activeTab`, so the extension has no access to any other site.
 
-## Eleven projects
+## Twelve projects
 
 Before anything else the panel asks which project the task belongs to, and the
 answer holds for that tab:
@@ -86,6 +87,9 @@ chooser. Neither route is available mid-run; stop it first.
 - **ALE_final_review** — the final review of an ALE task: the proposed issues
   and fixes, each to be rated and decided. **ALE_final_review tasks**, near the
   end, is about those.
+- **ALE_blind_review** — an ALE "Expert investigation": one question about one
+  task, answered in a short form. **ALE_blind_review tasks**, near the end, is
+  about those.
 
 ## One session per tab
 
@@ -2086,6 +2090,59 @@ site?" box cannot be reached by an extension.
 is on the fix as revised), anything else the report asks, and
 the check-in after a claim. This project has no blank-space clicks between fields.
 
+## ALE_blind_review tasks
+
+An "Expert investigation" on the ALE Expert review site: one question about one
+ALE task, its **Task files** in a picker, what happened in the saved runs, and
+**Your assessment**. Its code is in [content/ale-blind.js](content/ale-blind.js)
+and [panel/ale-blind.js](panel/ale-blind.js).
+
+**Catch task** reads the question and what to check, the saved runs, the
+guidance, the answers so far and, with **Include each task file's contents**
+ticked (the default), every file, opened in the picker in turn. A file that
+shows the same text as another is named as such.
+
+```json
+"answers": {
+  "decision": "Issue",
+  "severity": "Medium",
+  "reason": "I read … in scoring.py. …",
+  "fix": "The smallest change that would address the issue."
+}
+```
+
+The decision is Issue, No issue or Unsure, and is written first, since the page
+keeps the severity greyed out until then. Severity is High, Medium or Low, and
+is left out with No issue. `reason` needs 30 characters. `fix` is the last box,
+whose label follows the decision: the smallest change, further notes, or what
+else would help you decide. Each answer is read back, and Save draft is pressed
+if the page does not say "Saved" by itself.
+
+### Auto review
+
+For the task open in the tab, and that one only. **Workspace folder…** is the
+folder holding `CLAUDE.md` and `guideline.md`, both read at the start of each
+run. The key and the `TB_` settings are shared with the other auto reviews. Its
+code is in [panel/ale-blind-auto.js](panel/ale-blind-auto.js).
+
+1. The page is caught. The question goes into `task/<number>_<task>/task.md` and
+   the files into its `assets/`; a file already there is left alone.
+2. The review model reads the files and hands over a decision, a severity and
+   facts. Nothing is run, and the text says what comes from reading.
+3. A Sonnet writes the text. It must pass the workspace's voice gate (no dash,
+   colon or semicolon, no sentence over 20 words) and name a file or a run. The
+   review model then compares it with the facts. What fails goes back, up to
+   four times. A difference still there after that is listed in the log.
+4. The filled form goes into `reviews/<number>_<task>.md` (with the time in its
+   name if there is one already), the record into `auto_reviews/`.
+5. The answers go into the page at the Input tab's Entry, Pace and Gap, with no
+   wait before. If the form was changed during the review, or the tab shows
+   another task, nothing is written.
+
+**Submit assessment** is yours to press, and no next task is opened. **Return to
+pool** is never pressed. "Still working on this question?" is yours to answer
+too: it is looked for every 15 s, and the panel beeps.
+
 ## Notes on the page it drives
 
 - **Collapsed sections are expanded first.** Radix unmounts closed accordion
@@ -2138,6 +2195,7 @@ classic scripts sharing one global scope:
 | [tbscience.js](content/tbscience.js) | TB Science: the task name, status and task files, the findings (title, text, evidence, review), Missing issues, the Recommended fix, writing into contenteditables, highlights, 👍 Checked, done, and its fill; for the auto review, the page's state, its zip and its task links, as commands |
 | [tbscience-blind.js](content/tbscience-blind.js) | TB Science Blind: the four steps — task files, the axes and their routing, issues, step 3's quick check and finding cards read by the answers they offer, step 4 — and its fill; Submit blind review, Mark task done, the zip and the task list, as commands |
 | [ale.js](content/ale.js) | ALE_final_review: the task files read through the picker, the Guidelines and Diff tabs, the issues and Additional issues, and its fill; the page's state, an image and the Submit review report, as commands |
+| [ale-blind.js](content/ale-blind.js) | ALE_blind_review: the question, the task files read through the picker, the assessment form and its fill; it uses ale.js's text reading and dialog check |
 | [telemanus-review.js](content/telemanus-review.js) | Telemanus's Review stage: the Review Decision group — the verdict, the notes box that follows it, the review time — read on a catch and written by the Reviewer tab's fill |
 | [main.js](content/main.js) | which project a page is, and the messages from the panel, looked up in `PAGE_PROJECTS` |
 
@@ -2159,12 +2217,14 @@ classic scripts sharing one global scope:
 | [tbscience.js](panel/tbscience.js) | TB Science's — the Content block (status, task files, findings with their evidence, file contents), the include-contents and 👍 toggles, and the status lines |
 | [tbscience-blind.js](panel/tbscience-blind.js) | TB Science Blind's — the Content block (task, files, axes with their answers' meanings, issues, step 3, step 4), the include-contents, Submit and Mark done toggles, the status lines, and answering the page's confirm() before a submitting fill |
 | [ale.js](panel/ale.js) | ALE_final_review's — the Content block, the include-contents toggle and the status lines |
+| [ale-blind.js](panel/ale-blind.js) | ALE_blind_review's — the Content block, the include-contents toggle and the status lines |
 | [main.js](panel/main.js) | the panel itself: tabs, the project chooser, Catch and Type, the per-tab session — it names no project |
 | [unzip.js](panel/unzip.js) | reading a zip in the panel, and a line diff |
 | [suitelife-auto.js](panel/suitelife-auto.js) | Suite Life's auto review: the reviewer folder, the zips, the review through the Claude API, the notes and their check, then fill, Submit and Continue, in a loop; its API, `.env` and folder helpers also serve TB Science |
 | [tbscience-auto.js](panel/tbscience-auto.js) | TB Science's auto review: the workspace, the task zip unpacked, the review and the writing through the Claude API, the voice gate, review.md and notes.md, then the fill, for one task or in a loop |
 | [tbscience-blind-auto.js](panel/tbscience-blind-auto.js) | TB Science Blind's auto review: the workspace, the zip into task/<name>/files/, steps 1 and 2 then step 3 through the Claude API, the voice gate at the workspace's limit, notes.md, blind_review.md and findings.md, Submit blind review and Mark task done, for one task or in a loop |
 | [ale-auto.js](panel/ale-auto.js) | ALE_final_review's auto review: the workspace, the files saved, the review and the writing through the Claude API, the voice rules, reviews/<task>.md, then the fill, up to the final report |
+| [ale-blind-auto.js](panel/ale-blind-auto.js) | ALE_blind_review's auto review: the workspace, the files saved, the review and the writing through the Claude API, the voice gate, the form in reviews/, then the fill |
 
 To add a project: a `content/<name>.js` that registers a reader (and a filler,
 if it has one) in `PAGE_PROJECTS`, a `panel/<name>.js` that registers its
@@ -2183,4 +2243,4 @@ wording and messages in `PROJECTS`, both files added to the load lists
 | last | a feature is added across all projects | 11.8.0 → 11.8.1 |
 
 The numbers after the one that goes up start again at 0. The first number is the
-count of projects: ALE_final_review was the 11th.
+count of projects: ALE_final_review was the 11th, ALE_blind_review the 12th.

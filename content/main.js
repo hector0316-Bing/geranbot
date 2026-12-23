@@ -25,8 +25,9 @@
 // Blind, the expert annotation page known by its blind review axes, goes
 // before it for the same reason.
 // ALE, a plain page too, is known by its issues and materials, and its files
-// can mention anything, so it is asked before all of them.
-const DETECT_ORDER = ['ale', 'tbblind', 'tbscience', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
+// can mention anything, so it is asked before all of them, and ALE_blind_review,
+// known by its assessment form, right after it for the same reason.
+const DETECT_ORDER = ['ale', 'aleblind', 'tbblind', 'tbscience', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
   'telemanus_openended', 'telemanus'];
 
 function detectProject() {

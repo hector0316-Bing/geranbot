@@ -555,8 +555,12 @@ body[data-project="ale"] .only-geranium,
 body[data-project="ale"] .only-rudder,
 body[data-project="ale"] .not-ale,
 body:not([data-project="ale"]) .only-ale,
-/* The Auto review tab: Suite Life's Reviewer stage, TB Science, TB Science Blind and ALE. */
-body:not([data-project="suitelife"]):not([data-project="tbscience"]):not([data-project="tbblind"]):not([data-project="ale"]) .only-auto,
+body[data-project="aleblind"] .only-geranium,
+body[data-project="aleblind"] .only-rudder,
+body[data-project="aleblind"] .not-alb,
+body:not([data-project="aleblind"]) .only-alb,
+/* The Auto review tab: Suite Life's Reviewer stage, TB Science, TB Science Blind and the two ALE projects. */
+body:not([data-project="suitelife"]):not([data-project="tbscience"]):not([data-project="tbblind"]):not([data-project="ale"]):not([data-project="aleblind"]) .only-auto,
 body[data-project="suitelife"]:not([data-sl-stage="review"]) .only-auto,
 /* Suite Life's two tabs, Submission and Reviewer, each show their own. */
 body[data-sl-stage="review"] .only-sl-submission,

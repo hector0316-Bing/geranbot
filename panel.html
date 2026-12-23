@@ -51,7 +51,7 @@
               aria-selected="true" aria-controls="viewCatch">Catch</button>
       <button id="tabInput" class="tab not-terminus" type="button" role="tab"
               aria-selected="false" aria-controls="viewInput">Input</button>
-      <!-- Suite Life's Reviewer stage, TB Science, TB Science Blind and ALE: the whole review, done for you. -->
+      <!-- Suite Life's Reviewer stage, TB Science, TB Science Blind and the two ALE projects: the whole review, done for you. -->
       <button id="tabAuto" class="tab only-auto" type="button" role="tab"
               aria-selected="false" aria-controls="viewAuto">Auto review</button>
     </div>
@@ -139,6 +139,13 @@
           change, and writes the review back: severity, Approve, Reject or Ask
           an expert, fix wording and Additional issues.</span>
       </button>
+      <button class="pick-card" type="button" data-project="aleblind">
+        <span class="pick-name">ALE_blind_review</span>
+        <span class="pick-note">ALE Expert investigations — one question about
+          one task. Catches the question, the task files and the saved runs,
+          and writes the assessment back: decision, severity, the reason and
+          the last box. Submit assessment is left to you.</span>
+      </button>
     </div>
 
     <p id="pickHint" class="hint"></p>
@@ -146,7 +153,7 @@
 
   <section id="viewCatch" class="view" role="tabpanel" aria-labelledby="tabCatch">
     <div class="catch-head">
-    <label class="check not-rudder not-terminus not-copperhead not-suitelife not-telemanus not-toe not-tbs not-tbb not-ale">
+    <label class="check not-rudder not-terminus not-copperhead not-suitelife not-telemanus not-toe not-tbs not-tbb not-ale not-alb">
       <input type="checkbox" id="runChecks" checked>
       Run the feedback checks first
     </label>
@@ -158,6 +165,11 @@
 
     <label class="check only-ale">
       <input type="checkbox" id="aleFiles" checked>
+      Include each task file's contents (opened one by one in the page's picker)
+    </label>
+
+    <label class="check only-alb">
+      <input type="checkbox" id="albFiles" checked>
       Include each task file's contents (opened one by one in the page's picker)
     </label>
 
@@ -434,6 +446,14 @@
       <code>"title"</code>, <code>"file"</code>, <code>"problem"</code>,
       <code>"fix"</code>, <code>"effect"</code> and <code>"severity"</code>.
       File edits and Submit review are left to you.
+    </p>
+
+    <p class="hint only-alb">
+      <code>"decision"</code> is Issue, No issue or Unsure;
+      <code>"severity"</code> High, Medium or Low, left out with No issue;
+      <code>"reason"</code> at least 30 characters; <code>"fix"</code> is the
+      last box, whose label follows the decision. Submit assessment is left to
+      you.
     </p>
 
     <label class="check only-tbb">
@@ -792,6 +812,34 @@
         <pre id="aleAutoLog" class="auto-log" hidden></pre>
       </div>
     </div>
+
+    <!-- ALE_blind_review: the one question on the page, answered and filled in. -->
+    <div id="albAuto" class="auto only-alb">
+      <div class="auto-head">
+        <span class="auto-title">Auto review</span>
+        <button id="albAutoFolder" class="link" type="button"
+                title="The ALE_blind_review workspace: the folder holding CLAUDE.md and guideline.md. The finished review goes into its reviews/ folder.">Workspace folder…</button>
+        <span id="albAutoFolderName" class="auto-folder">no folder chosen</span>
+      </div>
+      <label class="auto-key">
+        <span>Claude API key</span>
+        <input type="password" id="albAutoKey" autocomplete="off" spellcheck="false"
+               placeholder="sk-ant-…  (empty: the key in .env is used)">
+      </label>
+      <p id="albAutoKeyHint" class="hint"></p>
+      <p class="hint">Reads the question and every task file, reviews them, writes the review to
+        reviews/, and fills in the assessment, at the Input tab's Entry, Pace and Gap. It does
+        this task only. Read the answers, then press Submit assessment yourself.</p>
+      <button id="albAutoStart" class="primary auto-start" type="button">Start auto review</button>
+      <div class="auto-dock">
+        <div id="albAutoRun" class="auto-run" role="status" hidden>
+          <span class="auto-spin" aria-hidden="true"></span>
+          <span id="albAutoRunText" class="auto-run-text"></span>
+          <span id="albAutoRunTime" class="auto-run-time"></span>
+        </div>
+        <pre id="albAutoLog" class="auto-log" hidden></pre>
+      </div>
+    </div>
   </section>
 
   <div class="bottom">
@@ -823,6 +871,7 @@
 <script src="panel/tbscience.js"></script>
 <script src="panel/tbscience-blind.js"></script>
 <script src="panel/ale.js"></script>
+<script src="panel/ale-blind.js"></script>
 <script src="panel/main.js"></script>
 <!-- After main.js: it runs the panel's own catch and fill. -->
 <script src="panel/unzip.js"></script>
@@ -832,4 +881,6 @@
 <!-- After tbscience-auto.js: it shares its file tools and voice gate. -->
 <script src="panel/tbscience-blind-auto.js"></script>
 <script src="panel/ale-auto.js"></script>
+<!-- After ale-auto.js: it shares its image reading and sentence checks. -->
+<script src="panel/ale-blind-auto.js"></script>
 </html>
