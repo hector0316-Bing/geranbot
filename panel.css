@@ -789,3 +789,10 @@ button.tab[aria-selected="true"].auto-running::after { background: var(--accent-
   color: var(--fg);
   font: inherit;
 }
+
+/* ALE: looking through the issues and files before the page is filled. */
+.auto-look { flex: none; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.auto-look select { width: 100%; }
+.auto-look-note { margin: 6px 0; max-height: 120px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.auto-look-row { display: flex; gap: 12px; }
+#aleLookFill { margin-left: auto; }

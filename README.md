@@ -2027,6 +2027,13 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    `auto_reviews/`. The site checks in 90 minutes after a claim and wants an
    answer within 15, which only you can give.
 
+**A look at it yourself.** During the wait of step 5 the panel beeps and shows
+every issue and task file in a list, the files the review cites first (●).
+**Next**, **Back** or the list opens one on the page, with the review's
+decision and reasons beside it. It moves only when you press. When the
+wait is over the page is filled, whatever you have open; **Fill now** ends the
+wait early. With **no wait** chosen there is no such stop.
+
 **A dialog on the page.** One that asks whether to leave and offers to go on
 is answered by staying: Continue, else Stay or Cancel. One that asks whether
 you are still there, or anything else, is yours: the panel beeps, the log says
