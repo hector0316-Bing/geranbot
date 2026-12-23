@@ -627,68 +627,87 @@ async function aleaReach(after) {
   throw new Error(`No task was claimed: ${r.why}. The page as it stood is in ${path}.`);
 }
 
-/* ---------- the viewer ----------
-   While the answers wait to go in, a window of the extension's own
-   (viewer.html) shows every issue, the run details and every task file by
-   itself, beside what the review says of each. It works from the copy caught
-   at the start and does nothing on the ALE page. The page is filled when the
-   wait is over, whatever is showing; Fill now ends the wait early. */
+/* ---------- the task, shown on the page ----------
+   While the answers wait to go in, the ALE page itself is taken through every
+   issue, the run details and every task file, beside what the review says of
+   each. Start watching plays it, once per task: the site times the work, so
+   nothing plays until the user says they are there. From then on it needs no
+   hand, and stops only on Pause, on a dialog of the page's, or while the tab is
+   behind another. The page is filled when the wait is over, whatever is
+   showing; Fill now ends the wait early. */
+
+const ALEA_LONGEST = 90000; // the most one item is shown for
 
 function aleaItems(content, review, written, files) {
-  const issues = review.issues.map((x) => {
-    const p = content.issues.find((y) => y.n === x.n);
-    return {
-      label: `Issue ${x.n}: ${p.title}`, weight: 3, text: aleRenderIssue(p),
-      note: `The review: ${x.decision} · ${x.severity}\n${written.issues.find((y) => y.n === x.n).description}`
-    };
-  });
-  const added = review.additional.map((x, i) => {
-    const t = written.additional[i];
-    return { label: `Additional issue ${i + 1}: ${t.title}`, weight: 3, text: `${x.where}\n\n${t.problem}\n\nFix: ${t.fix}\n\n${t.effect}`, note: `The review: missed on the page · ${x.severity}` };
-  });
-  const runs = content.runs ? [{ label: content.runsTitle || 'Run details', weight: 3, text: content.runs, note: 'What the saved runs did.' }] : [];
+  const issues = review.issues.map((x) => ({
+    show: { issue: x.n }, label: `Issue ${x.n}`, weight: 3,
+    note: `${x.decision} · ${x.severity}\n${written.issues.find((y) => y.n === x.n).description}`
+  }));
+  const runs = content.runsTitle ? [{ show: { runs: true }, label: 'Run details', weight: 3, note: 'What the saved runs did.' }] : [];
   // What the review says of a file: each check, and added issue, that names it.
   const said = [...review.issues.flatMap((x) => (x.checked || []).map((t) => `Issue ${x.n}: ${t}`)),
     ...review.additional.map((x, i) => `Additional issue ${i + 1}, ${x.where}: ${written.additional[i].title}`)];
   const all = files.map((f) => {
     const about = said.filter((t) => t.includes(f.path));
-    return {
-      label: f.path, cited: about.length > 0, weight: about.length ? 3 : 1, numbered: true, text: f.text,
-      bytes: f.bytes || null, type: f.image?.type || 'image/png', note: about.join('\n') || 'The review cites nothing in this file.'
-    };
+    return { show: { file: f.path }, label: f.path, cited: about.length > 0, weight: about.length ? 3 : 1, note: about.join('\n') || 'The review cites nothing in this file.' };
   });
-  return [...issues, ...added, ...runs, ...all.filter((f) => f.cited), ...all.filter((f) => !f.cited)];
+  return [...issues, ...runs, ...all.filter((f) => f.cited), ...all.filter((f) => !f.cited)];
 }
 
-async function aleaOpenViewer() {
-  try {
-    await chrome.windows.create({ url: chrome.runtime.getURL(`viewer.html#${aleRun.viewer.name}`), type: 'popup', width: 1100, height: 850 });
-  } catch (e) { aleaLog(`The viewer window did not open: ${e.message}`); }
-}
-
-async function aleaWaitForFill(ms, task, items) {
+async function aleaWaitForFill(ms, items) {
   const run = aleRun;
   const until = Date.now() + ms;
-  Object.assign(run, { fillNow: false, wait: until, viewer: new BroadcastChannel(`ale-viewer-${Date.now()}`) });
-  run.viewer.onmessage = ({ data }) => { if (data.ready) run.viewer.postMessage({ task, items, until }); };
+  Object.assign(run, { fillNow: false, paused: true, wait: until });
+  $('aleLookPause').textContent = 'Start watching';
+  $('aleLookNote').textContent = '';
   $('aleLook').hidden = false;
   aleaBeep();
-  aleaRender();
-  let over = 'stopped; the page was not filled';
+  let at = -1;
+  let left = 0;
+  let last = Date.now();
+  let still = false;
   try {
-    await aleaOpenViewer();
-    while (!run.fillNow && Date.now() < until) await slaSleep(300, run.abort.signal);
-    over = 'the wait is over; the page is being filled';
+    while (!run.fillNow && Date.now() < until) {
+      await slaSleep(500, run.abort.signal);
+      const now = Date.now();
+      const step = now - last;
+      last = now;
+      let here = false;
+      try {
+        const p = await aleaCommand('present');
+        here = !p.hidden;
+      } catch { /* the page is not answering; the next look asks again */ }
+      if (run.paused || run.asked || !here) {
+        run.page = run.paused ? (at < 0 ? 'Press Start watching to see the task' : 'Paused by you') : run.asked ? 'The page is asking something' : 'Paused: bring the ALE tab to the front';
+        if (!still) { still = true; aleaCommand('show', { stop: true }).catch(() => {}); }
+        continue;
+      }
+      // Back from a pause: the rest of the item's time, scrolling left to them.
+      still = false;
+      left -= step;
+      if (at < 0 || (left <= 0 && at < items.length - 1)) {
+        at++;
+        const rest = items.slice(at).reduce((n, x) => n + x.weight, 0);
+        left = Math.min(ALEA_LONGEST, Math.max(0, until - now) * items[at].weight / rest);
+        $('aleLookNote').textContent = `${items[at].label}\n${items[at].note}`;
+        try { await aleaCommand('show', { ...items[at].show, ms: left }); } catch (e) { setStatus(e.message, 'err'); }
+      }
+      run.page = left <= 0 && at === items.length - 1 ? `All ${items.length} shown` : `Showing ${at + 1} of ${items.length}: ${items[at].label}`;
+    }
   } finally {
-    run.viewer.postMessage({ over });
-    run.viewer.close();
-    run.viewer = null;
     run.wait = null;
+    run.page = null;
     $('aleLook').hidden = true;
+    try { await aleaCommand('show', { stop: true }); } catch { /* the page has gone */ }
   }
+  if (at < items.length - 1) aleaLog(`${at + 1} of ${items.length} issues and files were shown before the wait ended.`);
 }
 
-$('aleLookOpen').addEventListener('click', () => { if (aleRun?.viewer) aleaOpenViewer(); });
+$('aleLookPause').addEventListener('click', () => {
+  if (!aleRun) return;
+  aleRun.paused = !aleRun.paused;
+  $('aleLookPause').textContent = aleRun.paused ? 'Go on' : 'Pause';
+});
 $('aleLookFill').addEventListener('click', () => { if (aleRun) aleRun.fillNow = true; });
 
 async function aleaTask(cfg, docs) {
@@ -732,8 +751,8 @@ async function aleaTask(cfg, docs) {
   const [lo, hi] = tbaFillRange('ale', '540-660');
   const ms = Math.round((lo + Math.random() * (Math.max(hi, lo) - lo)) * 1000);
   if (ms) {
-    aleaLog(`Waiting ${tbaFor(ms)} before filling the page. The viewer window shows every issue and file meanwhile. Fill now goes on at once; Stop keeps the page as it is.`);
-    await aleaWaitForFill(ms, data.task, aleaItems(c, review, written, files));
+    aleaLog(`Waiting ${tbaFor(ms)} before filling the page. Every issue and file is shown on the page meanwhile, once you press Start watching. Fill now goes on at once; Stop keeps the page as it is.`);
+    await aleaWaitForFill(ms, aleaItems(c, review, written, files));
   }
 
   aleaLog('Filling the page…');

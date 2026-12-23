@@ -659,6 +659,66 @@ async function applyAle(input, options = {}) {
 
 /* ---------- for the auto review ---------- */
 
+/* ---------- showing the task to the user ----------
+   One issue, the run details or one file, opened on the page with the folds
+   inside it, and moved past slowly so that all of it is seen. The panel plays
+   it once the user has said they are watching, and asks `present` whether the
+   tab is still in front. */
+
+let aleWatched = false;
+let aleRoll = null; // the timer moving past what is shown
+
+function alePresent() {
+  return { hidden: document.hidden };
+}
+
+function aleStopRoll() {
+  clearInterval(aleRoll);
+  aleRoll = null;
+}
+
+async function aleShow({ issue, runs, file, ms = 0, stop }) {
+  aleStopRoll();
+  if (stop) return;
+  if (busy) throw new Error('The page is being read or filled.');
+  if (!aleWatched) {
+    // A click or a scroll of the user's: they go on at their own pace.
+    aleWatched = true;
+    for (const e of ['pointerdown', 'wheel', 'touchstart']) {
+      window.addEventListener(e, (ev) => { if (ev.isTrusted) aleStopRoll(); }, { capture: true, passive: true });
+    }
+  }
+  let el;
+  let inner = null; // what scrolls: the file's own box, else the page
+  if (file) {
+    el = document.querySelector('#materials');
+    el.open = true;
+    if (!await aleShowTab('Files') || !await aleShowFile(file)) throw new Error(`The page did not open ${file}.`);
+    inner = aleWrap();
+  } else {
+    el = runs ? document.querySelector('#runs') : await aleOpen(() => aleIssues()[issue - 1]);
+    if (!el) throw new Error(runs ? 'There are no run details on the page.' : `There is no issue ${issue} on the page.`);
+    el.open = true;
+    await wait(settleMs);
+    el.querySelectorAll('details').forEach((d) => { d.open = true; });
+  }
+  el.scrollIntoView({ block: 'start' });
+  if (inner) inner.scrollTop = 0;
+  const page = document.scrollingElement;
+  const from = inner ? 0 : page.scrollTop;
+  const far = inner && inner.scrollHeight > inner.clientHeight + 4 ? inner.scrollHeight - inner.clientHeight
+    : Math.max(0, el.getBoundingClientRect().bottom - window.innerHeight);
+  const box = inner && inner.scrollHeight > inner.clientHeight + 4 ? inner : page;
+  const base = box === page ? page.scrollTop : from;
+  if (!ms || !far) return;
+  const start = Date.now();
+  aleRoll = setInterval(() => {
+    const part = Math.min(1, Math.max(0, ((Date.now() - start) / ms - 0.1) / 0.8));
+    box.scrollTop = base + far * part;
+    if (part >= 1) aleStopRoll();
+  }, 100);
+}
+
 function aleState() {
   const ale = isAlePage();
   const all = ale ? aleIssues() : [];
@@ -806,7 +866,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog },
+  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow, present: async () => alePresent() },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };
