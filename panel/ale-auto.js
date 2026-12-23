@@ -715,6 +715,26 @@ function aleaItems(content, review, written, files) {
   return [...issues, ...runs, ...listed];
 }
 
+// The run does not depend on which tab is in front. The panel takes a lock and
+// has the page take one, so that Chrome freezes neither, and Chrome is asked
+// not to discard the tab. A page loaded afresh is asked again at each task.
+async function aleaHold(run) {
+  if (!run.release) {
+    run.release = () => { run.released = true; };
+    navigator.locks?.request('criteria-catcher-panel', { mode: 'shared' }, () => new Promise((done) => {
+      if (run.released) done(); else run.release = done;
+    })).catch(() => { /* no locks: the run goes on without */ });
+    try { await chrome.tabs.update(run.tabId, { autoDiscardable: false }); } catch { /* the tab has gone, or it is not offered */ }
+  }
+  await aleaCommand('hold', { on: true });
+}
+
+function aleaLetGo(run) {
+  run.release?.();
+  send({ type: 'COMMAND', name: 'hold', args: { on: false }, options: { project: 'ale' } }, run.tabId).catch(() => { /* the page has gone */ });
+  chrome.tabs.update(run.tabId, { autoDiscardable: true })?.catch?.(() => { /* the tab has gone */ });
+}
+
 async function aleaWaitForFill(ms, items) {
   const run = aleRun;
   const until = Date.now() + ms;
@@ -727,6 +747,7 @@ async function aleaWaitForFill(ms, items) {
   let left = 0;
   let last = Date.now();
   let still = false;
+  let away = false; // the tab was behind another
   try {
     while (!run.fillNow && Date.now() < until) {
       await slaSleep(500, run.abort.signal);
@@ -735,7 +756,8 @@ async function aleaWaitForFill(ms, items) {
       last = now;
       let here = false;
       try {
-        const p = await aleaCommand('present');
+        // A page that does not answer must not hold up the wait.
+        const p = await Promise.race([aleaCommand('present'), slaSleep(5000).then(() => ({ hidden: true }))]);
         const using = await chrome.idle.queryState(ALEA_THERE);
         here = !p.hidden && using !== 'locked';
         if (here && !run.watching && using === 'active') {
@@ -744,13 +766,16 @@ async function aleaWaitForFill(ms, items) {
         }
       } catch { /* the page is not answering; the next look asks again */ }
       if (run.paused || run.asked || !here || !run.watching) {
-        run.page = run.paused ? 'Paused by you' : run.asked ? 'The page is asking something' : !here ? 'Paused: bring the ALE tab to the front' : 'Starts when you are back at the computer';
+        run.page = run.paused ? 'Paused by you' : run.asked ? 'The page is asking something' : !here ? 'The review goes on in the background; the task view waits for you on the ALE tab' : 'Starts when you are back at the computer';
+        if (!here) away = true;
         if (!still) { still = true; aleaCommand('show', { stop: true }).catch(() => {}); }
         continue;
       }
       // Back from a pause: the rest of the item's time, scrolling left to them.
       still = false;
       left -= step;
+      if (away && at >= 0 && left > 0) aleaCommand('show', { ...items[at].show, ms: left }).catch(() => {});
+      away = false;
       if (at < 0 || (left <= 0 && at < items.length - 1)) {
         at++;
         const rest = items.slice(at).length;
@@ -779,6 +804,7 @@ $('aleLookFill').addEventListener('click', () => { if (aleRun) aleRun.fillNow = 
 
 async function aleaTask(cfg, docs) {
   const mine = () => sessionTabId === aleRun.tabId;
+  await aleaHold(aleRun);
   const s = await aleaCommand('state');
   if (s.allDone) throw new Error(`Every issue of ${s.task} is already answered. Clear one to have it reviewed again.`);
 
@@ -922,6 +948,7 @@ async function aleaStart() {
     aleaLog(stopped ? 'Stopped.' : e.message);
   } finally {
     clearInterval(run.ticker);
+    aleaLetGo(run);
     aleRun = null;
     aleaShowEnd(...ending);
     if (sessionTabId === run.tabId) { aleaSetRunning(false); refresh(); }

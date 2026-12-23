@@ -713,6 +713,15 @@ async function applyAle(input, options = {}) {
 let aleWatched = false;
 let aleRoll = null; // the timer moving past what is shown
 
+// Chrome may freeze a tab left behind, and a frozen page answers nothing. The
+// auto review has it hold the same lock a fill does, for the whole run.
+let aleHeld = false;
+function aleHold({ on } = {}) {
+  if (!!on === aleHeld) return;
+  aleHeld = !!on;
+  if (on) stayAwake(); else letSleep();
+}
+
 function alePresent() {
   return { hidden: document.hidden };
 }
@@ -912,7 +921,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow, present: async () => alePresent() },
+  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow, present: async () => alePresent(), hold: async (a) => aleHold(a) },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

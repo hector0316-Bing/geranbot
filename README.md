@@ -2050,6 +2050,13 @@ computer is locked, or the page is asking something, and a check-in from the sit
 to answer. **Pause** stops it too. The page is filled when the wait ends, whatever is
 showing, or at once with **Fill now**.
 
+**Leaving the tab.** The run belongs to the tab it was started on and goes on
+while you work in another: the reading, the review, the wait, the fill and the
+submit. For the length of the run the page and the panel each hold a lock, so
+that Chrome does not freeze them, and the service worker keeps the time. Only
+the task view waits, since nobody can see it there; it picks up the same item
+when you are back. Closing the tab, or the panel, ends the run.
+
 **The voice check.** Every text for the page and the review file must pass
 before anything is filled: no em or en dash, no hyphen used as a dash, no colon,
 no semicolon, no sentence over 20 words, no bold, and none of CLAUDE.md's stock
