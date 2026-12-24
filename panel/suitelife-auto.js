@@ -468,15 +468,19 @@ function slaFromBase64(b64) {
 // cancelled. Chrome's "Ask where to save each file" dialog - and anything else
 // it does with a finished download - comes only after the name is settled, so
 // none of it happens: the zip goes to the reviewer folder alone.
-async function slaFetchZip(file) {
+//
+// Shared with ALE_final_review: `press` presses the button, `inPage` reads an
+// address only the page can (always a blob's; others when `ownPage` says so),
+// and `accept` tells the download from another that starts meanwhile.
+async function slaCatchDownload({ label, into, press, inPage, signal, ownPage = () => false, accept = () => true, timeout = 30000 }) {
   let onCreated;
   let onName;
   let suggest = null; // Chrome waits on this download's name until it is called
   let mine = null;
   const started = new Promise((resolve, reject) => {
     const take = (item) => {
-      if (!mine) { mine = item.id; resolve(item); }
-      return item.id === mine;
+      if (!mine && accept(item)) { mine = item.id; resolve(item); }
+      return mine !== null && item.id === mine;
     };
     onCreated = (item) => { take(item); };
     onName = (item, give) => {
@@ -487,29 +491,29 @@ async function slaFetchZip(file) {
     };
     chrome.downloads.onCreated.addListener(onCreated);
     chrome.downloads.onDeterminingFilename?.addListener(onName);
-    setTimeout(() => reject(new Error(`Pressed Download for "${file.name}", but no download started.`)), 30000);
+    setTimeout(() => reject(new Error(`Pressed Download for "${label}", but no download started.`)), timeout);
   });
   started.catch(() => {}); // a press that failed is reported by its own error
 
   let item;
   try {
-    await slaCommand('pressDownload', { index: file.index });
+    await press();
     item = await started;
 
     const url = item.finalUrl || item.url || '';
     let bytes;
     try {
-      if (/^https?:/i.test(url)) {
-        const res = await fetch(url, { signal: slaRun.abort.signal });
+      if (/^https?:/i.test(url) && !ownPage(url)) {
+        const res = await fetch(url, { signal });
         if (!res.ok) throw new Error(`the address answered ${res.status}`);
         bytes = new Uint8Array(await res.arrayBuffer());
       } else {
-        bytes = slaFromBase64((await slaCommand('fetchBytes', { url })).base64);
+        bytes = slaFromBase64((await inPage(url)).base64);
       }
       if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('what came back is not a zip');
     } catch (e) {
       if (e.message === 'Stopped.') throw e;
-      throw new Error(`Could not copy "${file.name}" into the reviewer folder (${e.message}). `
+      throw new Error(`Could not copy "${label}" into ${into} (${e.message}). `
         + 'Its Download button is still on the page.');
     }
     return bytes;
@@ -528,6 +532,14 @@ async function slaFetchZip(file) {
     chrome.downloads.onDeterminingFilename?.removeListener(onName);
   }
 }
+
+const slaFetchZip = (file) => slaCatchDownload({
+  label: file.name,
+  into: 'the reviewer folder',
+  press: () => slaCommand('pressDownload', { index: file.index }),
+  inPage: (url) => slaCommand('fetchBytes', { url }),
+  signal: slaRun.abort.signal
+});
 
 // The first upload field holds the task as it came; any other, the
 // submitter's corrected one.

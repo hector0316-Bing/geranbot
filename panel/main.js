@@ -370,6 +370,8 @@ catchBtn.addEventListener('click', async () => {
       type: 'EXTRACT',
       options: { project, ...PROJECTS[project].catchOptions?.() }
     }, ranOn);
+    // What a project gets for itself once the page is read, as ALE's zip.
+    await projectOf(data).finishCatch?.(data, meta, ranOn);
     data.caughtAt = stamp();
 
     // Whatever sat in the input box was written against the last reading, so a

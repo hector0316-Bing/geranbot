@@ -15,6 +15,7 @@
      toInputText(data)                           what Send to input writes
      catchOptions() / applyOptions()             extra options for the page
      beforeApply(tabId)                          readies the page before a fill
+     finishCatch(data, meta, tabId)              adds to a catch before it shows
      catchStatus(data, meta)  -> { msg, kind }   the line after a catch
      applyStatus(result)      -> { msg, clean }  the line after a fill
      badge(res)                                  the badge beside the title

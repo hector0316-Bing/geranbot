@@ -274,6 +274,36 @@ async function aleWithMaterials(fn) {
   }
 }
 
+// "Download review files (.zip)", over the picker: every file at once. Known
+// from a screenshot, not its markup, so by its words.
+const aleZipButton = () => Array.from(document.querySelectorAll('#materials a, #materials button, #materials [role="button"]'))
+  .find((b) => /\bdownload\b/i.test(buttonText(b)) && /\bzip\b/i.test(buttonText(b))) || null;
+
+async function aleBase64(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`the address answered ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return { size: bytes.length, base64: btoa(bin) };
+}
+
+// A plain link is fetched here, with the page's sign-in. Anything else is said
+// to need pressing, which starts a download for the panel to catch.
+async function aleZip({ press = false } = {}) {
+  document.querySelector('#materials').open = true;
+  await aleShowTab('Files');
+  const b = await until(() => { const x = aleZipButton(); return x && !x.disabled ? x : null; }, { timeout: 5000 });
+  if (!b) throw new Error('The "Download review files" button cannot be pressed.');
+  if (press) { b.click(); return { pressed: true }; }
+  const link = b.closest('a[href]');
+  if (!link || !/^https?:$/.test(link.protocol) || link.origin !== location.origin || link.getAttribute('href').startsWith('#')) return { press: true };
+  try {
+    const got = await aleBase64(link.href);
+    return got.base64.startsWith('UEsD') ? got : { press: true }; // "PK\3": a zip
+  } catch { return { press: true }; }
+}
+
 async function aleReadFiles() {
   const files = [];
   const paths = aleFilePaths();
@@ -334,13 +364,15 @@ async function readAle(options = {}) {
   let files = aleFilePaths().map((path) => ({ path }));
   let guidelines = null;
   let diff = null;
+  let zip = false; // the panel downloads the files; they are only listed here
   if (withContents) {
     if (busy) throw new Error('Already working. Press Stop first.');
     busy = true;
     cancelled = false;
     try {
       await aleWithMaterials(async () => {
-        files = await aleReadFiles();
+        zip = options.files === 'zip' && !!await until(aleZipButton, { timeout: 1500 });
+        if (!zip) files = await aleReadFiles();
         guidelines = await aleReadTab('Guidelines');
         diff = await aleReadTab('Diff');
       });
@@ -384,7 +416,7 @@ async function readAle(options = {}) {
     meta: {
       project: 'ale', issues: issues.length, done: issues.filter((x) => !x.lacks.length).length,
       files: files.length, read: files.filter((f) => typeof f.text === 'string').length,
-      images: files.filter((f) => f.image).length, withContents
+      images: files.filter((f) => f.image).length, withContents, zip
     }
   };
 }
@@ -1018,7 +1050,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow, present: async () => alePresent(), hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
+  commands: { state: async () => aleState(), image: aleImage, zip: aleZip, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow, present: async () => alePresent(), hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

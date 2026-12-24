@@ -5,8 +5,9 @@
 
    1. the page is caught: the issues, every task file, the Guidelines and Diff
       tabs, the run details, and the task's images;
-      The page has no download, so each file is opened in its picker, and
-      all of them are saved into tasks/<task>/;
+      The files come from "Download review files (.zip)", kept as
+      tasks/<task>.zip and unpacked into tasks/<task>/. Should that fail,
+      each file is opened in the page's picker instead, and the log says so;
    2. the review model (Opus) reads the files through tools, runs the
       guideline's four checks, judges each proposed issue and fix and looks
       for what was missed, handing over facts and decisions - no prose;
@@ -123,13 +124,12 @@ async function aleaDir(parts, create) {
   return dir;
 }
 
-async function aleaReadText(path) {
+async function aleaFile(path) {
   const parts = path.split('/');
   const name = parts.pop();
-  try {
-    return await (await (await (await aleaDir(parts, false)).getFileHandle(name)).getFile()).text();
-  } catch { return null; }
+  try { return await (await (await aleaDir(parts, false)).getFileHandle(name)).getFile(); } catch { return null; }
 }
+const aleaReadText = async (path) => (await (await aleaFile(path))?.text()) ?? null;
 
 async function aleaWrite(path, text) {
   const parts = path.split('/');
@@ -212,14 +212,41 @@ async function aleaOnPage(fn) {
   try { return await fn(); } finally { run.onPage = false; run.page = null; }
 }
 
+const aleaImageType = (b) => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg'
+  : b[0] === 0x47 && b[1] === 0x49 ? 'image/gif' : b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45 ? 'image/webp' : null);
+
+function aleaBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 async function aleaCatch() {
-  const data = (await send({ type: 'EXTRACT', options: { project: 'ale', includeContents: true } }, aleRun.tabId)).data;
+  const run = aleRun;
+  const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'ale', includeContents: true, files: 'zip' } }, run.tabId);
+  if (meta.zip) aleaLog('Downloading the review files…');
+  const zip = await aleAddFiles(data, meta, run.tabId, run.abort.signal);
+  aleaCheckStop();
+  if (meta.zipFailed) aleaLog(`The zip could not be read, so the files were opened one by one: ${meta.zipFailed}`);
   data.caughtAt = stamp();
-  const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, image: null }));
+  const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, extra: f.extra, image: null }));
+  if (zip) {
+    for (const [i, { entry }] of zip.files.entries()) {
+      if (!entry) continue;
+      const file = files[i];
+      file.size = entry.size;
+      file.bytes = entry.bytes;
+      const type = file.text === null && entry.bytes ? aleaImageType(entry.bytes) : null;
+      if (!type) continue;
+      if (entry.size <= ALEA_IMAGE_BYTES) file.image = { type, base64: aleaBase64(entry.bytes) };
+      else file.note = `an image too large to be shown to you (${entry.size} bytes)`;
+    }
+    return { data, files, zip: zip.bytes };
+  }
   const images = data.content.files.filter((f) => f.image);
   for (const [i, f] of images.slice(0, ALEA_IMAGES).entries()) {
     aleaCheckStop();
-    aleRun.page = `Fetching image ${i + 1} of ${images.length}: ${f.path}`;
+    run.page = `Fetching image ${i + 1} of ${images.length}: ${f.path}`;
     try {
       const got = await aleaCommand('image', { path: f.path });
       const file = files.find((x) => x.path === f.path);
@@ -230,14 +257,19 @@ async function aleaCatch() {
     } catch (e) { aleaLog(`${f.path}: ${e.message}`); }
   }
   if (images.length > ALEA_IMAGES) aleaLog(`Only the first ${ALEA_IMAGES} of ${images.length} images were fetched.`);
-  return { data, files };
+  return { data, files, zip: null };
 }
 
-// The page has no download, so tasks/<task>/ is made from the picker's files.
-// CLAUDE.md wants the originals kept as they are: a file already there is
-// left alone, and said so when the page now shows something else.
-async function aleaSaveFiles(name, files) {
+// tasks/<task>.zip as it was received, and tasks/<task>/ from it - or from the
+// picker's files without one. CLAUDE.md wants the originals kept as they are:
+// what is already there is left alone, and said so when it differs now.
+async function aleaSaveFiles(name, files, zip) {
   const dir = `tasks/${name}`;
+  if (zip) {
+    const there = await aleaFile(`${dir}.zip`);
+    if (!there) { await aleaWrite(`${dir}.zip`, zip); aleaLog(`Saved ${dir}.zip (${Math.round(zip.length / 1024)} KB).`); }
+    else if (there.size !== zip.length) aleaLog(`${dir}.zip is there already with another size, and was left alone. The review reads the one just downloaded.`);
+  }
   let written = 0;
   const differ = [];
   for (const f of files) {
@@ -711,7 +743,7 @@ function aleaItems(content, review, written, files) {
     const alone = files.filter((y) => base(y.path) === base(f.path)).length === 1;
     const about = said.filter((t) => names(t, f.path) || (alone && names(t, base(f.path))));
     return { show: { file: f.path }, label: f.path, about, note: about.join('\n') };
-  }).filter((f) => f.about.length);
+  }).filter((f, i) => f.about.length && !files[i].extra); // the picker has no such file
   return [...issues, ...runs, ...listed];
 }
 
@@ -817,8 +849,8 @@ async function aleaTask(cfg, docs) {
   const s = await aleaCommand('state');
   if (s.allDone) throw new Error(`Every issue of ${s.task} is already answered. Clear one to have it reviewed again.`);
 
-  aleaLog(`Catching ${s.task}, file by file…`);
-  const { data, files } = await aleaOnPage(aleaCatch);
+  aleaLog(`Catching ${s.task}…`);
+  const { data, files, zip } = await aleaOnPage(aleaCatch);
   if (mine()) { showResult(data); editor.value = ''; save(); } else await saveCaughtFor(aleRun.tabId, data);
   const c = data.content;
   const unread = files.filter((f) => f.text === null && !f.image);
@@ -828,7 +860,7 @@ async function aleaTask(cfg, docs) {
 
   const usage = { calls: 0, fresh: 0, written: 0, cached: 0, out: 0 };
   const name = tbaSafe(data.task);
-  await aleaSaveFiles(name, files);
+  await aleaSaveFiles(name, files, zip);
   const record = `auto_reviews/${slaFileStamp()}_${name}.json`;
   aleaLog(`Reviewing with ${cfg.TB_REVIEW_MODEL}…`);
   const review = await aleaAnalyse(cfg, docs, data, files, usage);

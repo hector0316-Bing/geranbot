@@ -1972,10 +1972,14 @@ code is in [content/ale.js](content/ale.js) and [panel/ale.js](panel/ale.js).
 
 **Catch task** reads every issue (what is wrong, where, the rule, the run
 evidence and score table, the proposed fix and its file change, and the
-answers so far), the run details and the additional issues. The page has no
-download, so with **Include each task file's contents** ticked (the default)
-each file is opened in the picker in turn and read, then the Guidelines and
-Diff tabs, and the file that was open is put back.
+answers so far), the run details and the additional issues. With **Include each
+task file's contents** ticked (the default) it also reads the Guidelines and
+Diff tabs, and every task file from the page's **Download review files (.zip)**.
+The zip is read in the panel, and Chrome's own download of it is cancelled, so
+nothing lands in Downloads. A listed file the zip does not hold is named in the
+status line; one only the zip has is added and marked. If the zip cannot be had,
+the files are opened one by one in the picker instead, and the status line says
+so and why.
 
 ```json
 "answers": {
@@ -2010,8 +2014,9 @@ For the task open in the tab. **Workspace folder…** is the folder holding
 the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
 [panel/ale-auto.js](panel/ale-auto.js).
 
-1. The page is caught, every file and image with it. The files go into
-   `tasks/<task>/`; a file already there is left alone.
+1. The page is caught, every file and image with it. The zip is kept as
+   `tasks/<task>.zip` and unpacked into `tasks/<task>/`; what is already there
+   is left alone.
 2. The review model reads the files, runs the four checks and judges each
    issue and fix. Nothing is run, and the text says so.
 3. A Sonnet writes the text from those facts under CLAUDE.md's voice rules. A
@@ -2200,7 +2205,7 @@ classic scripts sharing one global scope:
 | [telemanus-openended.js](content/telemanus-openended.js) | Telemanus Open-ended: the entries (taxonomy segments, question, correct answer, variants with Add choice, timestamps, grading note and override), its three Run buttons, and its fill |
 | [tbscience.js](content/tbscience.js) | TB Science: the task name, status and task files, the findings (title, text, evidence, review), Missing issues, the Recommended fix, writing into contenteditables, highlights, 👍 Checked, done, and its fill; for the auto review, the page's state, its zip and its task links, as commands |
 | [tbscience-blind.js](content/tbscience-blind.js) | TB Science Blind: the four steps — task files, the axes and their routing, issues, step 3's quick check and finding cards read by the answers they offer, step 4 — and its fill; Submit blind review, Mark task done, the zip and the task list, as commands |
-| [ale.js](content/ale.js) | ALE_final_review: the task files read through the picker, the Guidelines and Diff tabs, the issues and Additional issues, and its fill; the page's state, an image and the Submit review report, as commands |
+| [ale.js](content/ale.js) | ALE_final_review: the task files' zip, or the files read through the picker, the Guidelines and Diff tabs, the issues and Additional issues, and its fill; the page's state, an image and the Submit review report, as commands |
 | [ale-blind.js](content/ale-blind.js) | ALE_blind_review: the question, the task files read through the picker, the assessment form and its fill; it uses ale.js's text reading and dialog check |
 | [telemanus-review.js](content/telemanus-review.js) | Telemanus's Review stage: the Review Decision group — the verdict, the notes box that follows it, the review time — read on a catch and written by the Reviewer tab's fill |
 | [main.js](content/main.js) | which project a page is, and the messages from the panel, looked up in `PAGE_PROJECTS` |
@@ -2222,7 +2227,7 @@ classic scripts sharing one global scope:
 | [telemanus-openended.js](panel/telemanus-openended.js) | Telemanus Open-ended's — the Content block, the include-the-form toggle, the three Run toggles, and the check results report |
 | [tbscience.js](panel/tbscience.js) | TB Science's — the Content block (status, task files, findings with their evidence, file contents), the include-contents and 👍 toggles, and the status lines |
 | [tbscience-blind.js](panel/tbscience-blind.js) | TB Science Blind's — the Content block (task, files, axes with their answers' meanings, issues, step 3, step 4), the include-contents, Submit and Mark done toggles, the status lines, and answering the page's confirm() before a submitting fill |
-| [ale.js](panel/ale.js) | ALE_final_review's — the Content block, the include-contents toggle and the status lines |
+| [ale.js](panel/ale.js) | ALE_final_review's — the Content block, the task files from the zip, the include-contents toggle and the status lines |
 | [ale-blind.js](panel/ale-blind.js) | ALE_blind_review's — the Content block, the include-contents toggle and the status lines |
 | [main.js](panel/main.js) | the panel itself: tabs, the project chooser, Catch and Type, the per-tab session — it names no project |
 | [unzip.js](panel/unzip.js) | reading a zip in the panel, and a line diff |

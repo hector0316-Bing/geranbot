@@ -5,7 +5,106 @@
    issue with its evidence, fix and file change, the run details, Additional
    issues, and last the page's Guidelines, its Diff and each file's contents.
 
-   Needs panel/core.js, and panel/tbscience.js for tbsField and tbsIndent. */
+   The files come from the page's "Download review files (.zip)", read here.
+
+   Needs panel/core.js, and panel/tbscience.js for tbsField and tbsIndent; for
+   the zip, panel/unzip.js and panel/suitelife-auto.js, which load later. */
+
+/* ---------- the task files, from the zip ---------- */
+
+// A page that builds the zip itself may let go of it the moment its download
+// starts, before it can be read. Until `on` is false it is held on to.
+async function aleKeepBlobs(tabId, on) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'MAIN',
+    args: [on],
+    func: (keep) => {
+      const held = window.__ccBlobs;
+      if (keep && !held) {
+        const real = URL.revokeObjectURL;
+        window.__ccBlobs = { real, urls: [] };
+        URL.revokeObjectURL = (u) => { window.__ccBlobs.urls.push(u); };
+      } else if (!keep && held) {
+        URL.revokeObjectURL = held.real;
+        delete window.__ccBlobs;
+        for (const u of held.urls) URL.revokeObjectURL(u);
+      }
+    }
+  });
+}
+
+async function aleDownload(tabId, signal) {
+  const ask = async (name, args = {}) => (await send({ type: 'COMMAND', name, args, options: { project: 'ale' } }, tabId)).result;
+  const got = await ask('zip');
+  if (got.base64) return slaFromBase64(got.base64);
+  const { origin } = new URL((await ask('state')).url);
+  const here = (u) => String(u || '').replace(/^blob:/, '').startsWith(`${origin}/`);
+  await aleKeepBlobs(tabId, true);
+  try {
+    return await slaCatchDownload({
+      label: 'Download review files', into: 'the panel', signal, timeout: 60000,
+      press: () => ask('zip', { press: true }),
+      inPage: (url) => ask('bytes', { url }),
+      ownPage: here,
+      accept: (item) => here(item.url) || here(item.finalUrl) || here(item.referrer)
+    });
+  } finally { await aleKeepBlobs(tabId, false).catch(() => { /* the page has gone */ }); }
+}
+
+// The zip's files under the picker's names. The zip may hold them in a folder
+// of its own: it is the one most of the picker's files are found under.
+function aleMatchFiles(paths, entries) {
+  const roots = new Map();
+  for (const p of paths) {
+    for (const e of entries) {
+      if (e.path !== p && !e.path.endsWith(`/${p}`)) continue;
+      const root = e.path.slice(0, e.path.length - p.length);
+      roots.set(root, (roots.get(root) || 0) + 1);
+    }
+  }
+  const root = [...roots].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0]?.[0];
+  if (root === undefined) return null;
+  const named = new Map(entries.map((e) => [e.path.startsWith(root) ? e.path.slice(root.length) : e.path, e]));
+  return [
+    ...paths.map((path) => ({ path, entry: named.get(path) || null, extra: false })),
+    ...[...named].filter(([path]) => !paths.includes(path)).map(([path, entry]) => ({ path, entry, extra: true }))
+  ];
+}
+
+const ALE_IMAGE = /\.(png|jpe?g|gif|webp|bmp|tiff?|svg)$/i;
+
+// The contents, put into a catch that only listed the files. Without the zip
+// they are read through the picker, as before, and that is said. The zip and
+// its bytes are handed back, and never go into the catch itself.
+async function aleAddFiles(data, meta, tabId, signal) {
+  if (!meta.zip) return null;
+  try {
+    const bytes = await aleDownload(tabId, signal);
+    const entries = await unzip(bytes);
+    const files = aleMatchFiles(data.content.files.map((f) => f.path), entries);
+    if (!files) throw new Error('the zip holds none of the files the page lists');
+    data.content.files = files.map(({ path, entry, extra }) => ({
+      path,
+      text: entry?.text ?? null,
+      ...(extra ? { extra } : {}),
+      ...(!entry ? { note: 'not in the downloaded zip' }
+        : entry.text !== null ? {} : ALE_IMAGE.test(path) ? { image: true }
+          : { note: entry.bytes ? 'not a text file' : 'could not be unpacked' })
+    }));
+    Object.assign(meta, {
+      files: files.length, read: files.filter((f) => typeof f.entry?.text === 'string').length,
+      images: data.content.files.filter((f) => f.image).length
+    });
+    return { bytes, files };
+  } catch (e) {
+    if (e.message === 'Stopped.' || signal?.aborted) throw new Error('Stopped.');
+    const again = await send({ type: 'EXTRACT', options: { project: 'ale', includeContents: true } }, tabId);
+    Object.assign(data, again.data);
+    Object.assign(meta, again.meta, { zipFailed: e.message });
+    return null;
+  }
+}
 
 function aleRenderIssue(x) {
   const lines = [tbsField('What is wrong', x.description), tbsField('Where', x.where), tbsField('Rule', x.rule),
@@ -29,7 +128,7 @@ function renderAle(c) {
   out.push([c.task || '(no task name)', c.line, ...(c.brief || []),
     `Reviewed: ${issues.filter((x) => !x.lacks.length).length} of ${issues.length} issues`, c.url ? `Page: ${c.url}` : '']
     .filter(Boolean).join('\n') + '\n');
-  part(`Task files (${files.length})`, files.map((f) => `  ${f.path}${f.image ? ' — image' : f.note ? ` — ${f.note}` : ''}`).join('\n'));
+  part(`Task files (${files.length})`, files.map((f) => `  ${f.path}${f.image ? ' — image' : f.extra ? ' — in the zip only' : f.note ? ` — ${f.note}` : ''}`).join('\n'));
   for (const x of issues) part(`Issue ${x.n} of ${issues.length} — ${x.title || ''}`, aleRenderIssue(x));
   part(c.runsTitle || 'Run details', c.runs);
   part('Additional issues', (c.added || []).length
@@ -73,12 +172,19 @@ out or null is left alone on the page.`,
   answers: (data) => data.answers || null,
   toInputText: (data) => answersJson(data.answers),
 
-  catchOptions: () => ({ includeContents: $('aleFiles').checked }),
+  catchOptions: () => ({ includeContents: $('aleFiles').checked, files: 'zip' }),
+  finishCatch: (data, meta, tabId) => aleAddFiles(data, meta, tabId),
   catchStatus(data, meta) {
     const files = meta.withContents
-      ? `${meta.read} of ${meta.files} task files read${meta.images ? `, ${meta.images} images listed` : ''}`
+      ? `${meta.read} of ${meta.files} task files read${meta.zip ? ' from the zip' : ' one by one'}${meta.images ? `, ${meta.images} images listed` : ''}`
       : `${meta.files} task files listed`;
-    return { msg: `Caught ${data.task || 'the task'}: ${meta.issues} issues, ${meta.done} answered; ${files}.`, kind: meta.issues ? 'ok' : '' };
+    const absent = data.content.files.filter((f) => /^(not in the|could not|the page)/.test(f.note || '')).map((f) => f.path);
+    return {
+      msg: `Caught ${data.task || 'the task'}: ${meta.issues} issues, ${meta.done} answered; ${files}.`
+        + `${meta.zipFailed ? `\nThe zip could not be read, so the picker was used: ${meta.zipFailed}` : ''}`
+        + `${absent.length ? `\nNot read: ${absent.join(', ')}` : ''}`,
+      kind: meta.issues && !meta.zipFailed && !absent.length ? 'ok' : ''
+    };
   },
 
   applyStatus(r) {
