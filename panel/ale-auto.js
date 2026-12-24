@@ -39,6 +39,8 @@
    panel/tbscience-auto.js (its file tools, waits and defaults). */
 
 const ALEA_DECISIONS = ['Approve', 'Reject', 'Ask an expert'];
+const ALEA_EVIDENCE = ['Run', 'Test', 'Plausible'];
+const ALEA_BOX = 2000;             // characters, the page's limit on a High's two boxes
 const ALEA_RECOMMENDATIONS = ['Essential', 'Helpful', 'Hold'];
 const ALEA_IMAGES = 40;            // most images fetched off the page
 const ALEA_IMAGE_BYTES = 3500000;  // each, under the API's limit once in base64
@@ -297,6 +299,8 @@ The documents below are the reviewer's own workspace: their standing instruction
 - Confirm each proposed issue in the current files and each fix against its proposed file change, including whether a correct answer that takes another approach still passes.
 - If a fix is right in substance but its explanation is wrong or misleading, decide Approve and say what to change in fix_problem or effect_problem. Leave wording that is right alone: once an issue is edited, the page can mark its change as pending and in need of testing. If the file change itself has to differ, give the corrected change as a unified diff in file_edit; the user attaches it and then decides, so your decision is the one for the fix as you revised it.
 - Ask an expert only where you cannot settle it from the files. Severity rates the problem if left unfixed, apart from the decision. "No issue" goes only with Reject, "Unsure" only with Ask an expert.
+- The page asks for a reason with every decision, and with every High for three things more: the kind of evidence, where to check it, and how the score would change. Hand them over in high. "Run" is something a saved agent run shows, and names the run and step or its grader result. "Test" is a reproduced test, which only the page itself can report, since nothing is run here. Anything else is "Plausible": describe the input and the check it meets. Give a score only where the page or the grader's code gives it, and never guess a number. If you cannot fill high, the severity is not High.
+- A rejected suggestion keeps its wording: fix_problem and effect_problem are null with Reject.
 - Report an additional issue only if it is material and you can point to it in the files. None is a fine answer.
 - Nobody can answer questions. Decide as the evidence best supports and put what the user should look at in please_check.
 
@@ -310,6 +314,16 @@ function aleaTools() {
     description: 'Null unless a file change is needed that the page does not already propose.',
     properties: { path: str('The file.'), diff: str('A unified diff, with enough context to place it.') }
   };
+  const high = {
+    type: ['object', 'null'],
+    description: 'What makes this High. Required when severity is High, null otherwise.',
+    properties: {
+      evidence_type: { type: 'string', enum: ALEA_EVIDENCE, description: 'Run: a saved agent run shows it. Test: the page reports a reproduced test of it. Plausible: a submission someone could make.' },
+      where: str('Where it can be checked: "Run 2, step 13" or "Run 1, grader result". For Test or Plausible, the input and the relevant check, with file and line.'),
+      score_change: str('What credit is lost or gained, and why. If untested, the expected effect, with no guessed number.')
+    },
+    required: ['evidence_type', 'where', 'score_change']
+  };
   const list = (properties, required) => ({ type: 'array', items: { type: 'object', properties, required } });
   const review = {
     type: 'object',
@@ -319,6 +333,7 @@ function aleaTools() {
         decision: { type: 'string', enum: ALEA_DECISIONS },
         severity: { type: 'string', enum: ['High', 'Medium', 'Low', 'No issue', 'Unsure'] },
         severity_reason: str('Why, from the definitions.'),
+        high,
         checked: { type: 'array', items: { type: 'string' }, description: 'Each claim checked, with file and line and what was found.' },
         facts: str('What is wrong or not, the evidence, a concrete example with actual and fair score, and why this decision.'),
         fix_problem: orNull('Null when the fix\'s wording is right. Otherwise what is wrong and what it should say.'),
@@ -330,14 +345,15 @@ function aleaTools() {
           required: ['type', 'checked', 'unclear', 'look_at']
         },
         unsure: orNull('Null unless the decision or severity is genuinely in doubt: what the user should check.')
-      }, ['n', 'decision', 'severity', 'severity_reason', 'checked', 'facts', 'fix_problem', 'effect_problem', 'file_edit', 'expert', 'unsure']),
+      }, ['n', 'decision', 'severity', 'severity_reason', 'high', 'checked', 'facts', 'fix_problem', 'effect_problem', 'file_edit', 'expert', 'unsure']),
       additional: list({
         where: str('File path and lines.'),
         severity: { type: 'string', enum: TBA_SEVERITIES },
+        high,
         facts: str('What is wrong, the evidence, and a concrete example with actual and fair score.'),
         fix_facts: str('The smallest change that fixes it, and what it would improve.'),
         file_edit: edit
-      }, ['where', 'severity', 'facts', 'fix_facts', 'file_edit']),
+      }, ['where', 'severity', 'high', 'facts', 'fix_facts', 'file_edit']),
       four_checks: {
         type: 'object', description: 'What was found on each of the guideline\'s four checks.',
         properties: Object.fromEntries(['realism', 'clarity', 'grader', 'undeserved_credit'].map((k) => [k, { type: 'string' }])),
@@ -384,6 +400,14 @@ function aleaRunTool(name, input, files) {
   return tbaRunTool(name, input, files);
 }
 
+// What is missing from what makes a High, or null.
+function aleaLacksHigh(x) {
+  if (x.severity !== 'High') return null;
+  if (!ALEA_EVIDENCE.includes(x.high?.evidence_type)) return `High needs high.evidence_type, one of ${ALEA_EVIDENCE.join(', ')}`;
+  for (const k of ['where', 'score_change']) if (!String(x.high[k] || '').trim()) return `High needs high.${k}`;
+  return null;
+}
+
 // What is wrong with a review as handed over, or null.
 function aleaCheckReview(r, content) {
   const want = content.issues.map((x) => x.n).join(',');
@@ -396,11 +420,15 @@ function aleaCheckReview(r, content) {
     if (x.severity === 'Unsure' && x.decision !== 'Ask an expert') return `issue ${x.n}: "Unsure" goes only with Ask an expert`;
     if (x.decision === 'Ask an expert' && !x.expert) return `issue ${x.n}: Ask an expert needs expert`;
     if (x.decision === 'Reject' && x.file_edit) return `issue ${x.n}: a rejected fix takes no file_edit`;
+    if (x.decision === 'Reject' && (x.fix_problem || x.effect_problem)) return `issue ${x.n}: fix_problem and effect_problem are null with Reject`;
+    if (x.expert && !['type', 'checked', 'unclear', 'look_at'].every((k) => x.expert[k])) return `issue ${x.n}: expert needs type, checked, unclear and look_at`;
     if (!String(x.facts || '').trim()) return `issue ${x.n} needs facts`;
+    if (aleaLacksHigh(x)) return `issue ${x.n}: ${aleaLacksHigh(x)}`;
   }
   if (!Array.isArray(r.additional)) return 'additional must be a list, empty if nothing was missed';
   for (const [i, x] of r.additional.entries()) {
     if (!TBA_SEVERITIES.includes(x.severity) || !x.facts || !x.fix_facts || !x.where) return `additional issue ${i + 1} needs where, severity, facts and fix_facts`;
+    if (aleaLacksHigh(x)) return `additional issue ${i + 1}: ${aleaLacksHigh(x)}`;
   }
   if (!ALEA_RECOMMENDATIONS.includes(r.recommendation?.choice)) return `recommendation.choice must be one of ${ALEA_RECOMMENDATIONS.join(', ')}`;
   if (typeof r.recommendation.share !== 'boolean' || !String(r.recommendation.share_reason || '').trim()) return 'recommendation needs share, true or false, and share_reason';
@@ -480,7 +508,8 @@ The reviewer's own voice rules follow. They govern every word.
 - New lines, in every text but a title: paragraphs of one or two sentences, with a blank line between them. Start a new one where the point changes, as from the problem to its evidence, or to what should change. Give real list items a line each, starting "- ".
 - description: explains the issue and the decision, and stands on its own.
 - fix and effect: null where the facts give no problem with the current wording. Otherwise the whole new text, close to the original's length.
-- expert_note: for Ask an expert, what was checked, what is still unclear and which files or tests to look at.
+- reason: for every issue and every additional one, the page's box "Why did you choose this?". One short reason for the decision, in one to three sentences, with a file, a rule or an example. For Ask an expert it says instead what was checked, what is still unclear and which files or tests to look at.
+- high_where and high_change: for every High, issue or additional, the page's boxes "Where can we check it?" and "How would the score change?". From high.where and high.score_change, one to three sentences each. Name the run and step, or the input and the check. Never add a number the facts do not give. Null for any other severity.
 - fix says what to change; effect says what that improves. Never the same text in both. These two, and every text for the page, are shown as plain text, so use no backticks in them.
 - additional: each goes into the page's New issue form. title is the first line of its box "What goes wrong?": one short sentence naming the problem, ending in a full stop. problem is the rest of that box: name the file and its lines in a sentence, as "tests/scoring.py line 94 compares raw text", then say what goes wrong, with an example. Do not repeat the title. fix answers "Describe the smallest change that fixes this issue". effect answers "What would the agent or author see change?".
 - result: one or two sentences giving the recommendation (Essential, fix before using the task; Helpful, it could ship without these changes; Hold, something still needs checking) and why.
@@ -500,17 +529,21 @@ const ALEA_WRITE_TOOL = {
           type: 'object',
           properties: {
             n: { type: 'integer' }, description: { type: 'string' },
-            fix: { type: ['string', 'null'] }, effect: { type: ['string', 'null'] }, expert_note: { type: ['string', 'null'] }
+            fix: { type: ['string', 'null'] }, effect: { type: ['string', 'null'] },
+            reason: { type: 'string', description: 'Why this decision. Never empty.' },
+            high_where: { type: ['string', 'null'], description: 'For a High.' }, high_change: { type: ['string', 'null'], description: 'For a High.' }
           },
-          required: ['n', 'description', 'fix', 'effect', 'expert_note']
+          required: ['n', 'description', 'fix', 'effect', 'reason', 'high_where', 'high_change']
         }
       },
       additional: {
         type: 'array', description: 'In the order of the facts.',
         items: {
           type: 'object',
-          properties: { title: { type: 'string', description: 'A short sentence naming the problem.' }, problem: { type: 'string' }, fix: { type: 'string' }, effect: { type: 'string' } },
-          required: ['title', 'problem', 'fix', 'effect']
+          properties: { title: { type: 'string', description: 'A short sentence naming the problem.' }, problem: { type: 'string' }, fix: { type: 'string' }, effect: { type: 'string' },
+            reason: { type: 'string', description: 'Why it should be fixed. Never empty.' },
+            high_where: { type: ['string', 'null'], description: 'For a High.' }, high_change: { type: ['string', 'null'], description: 'For a High.' } },
+          required: ['title', 'problem', 'fix', 'effect', 'reason', 'high_where', 'high_change']
         }
       },
       result: { type: 'string' },
@@ -538,6 +571,15 @@ function aleaCheckWriting(w, review, content) {
   const bad = [];
   const texts = [['result', w.result]];
   if (review.recommendation.choice === 'Hold') texts.push(['hold_check', w.hold_check]);
+  // What the page asks for with a decision, and with a High.
+  const asked = (name, x, t) => {
+    texts.push([`${name} reason`, t.reason]);
+    if (x.severity !== 'High') return;
+    for (const k of ['high_where', 'high_change']) {
+      texts.push([`${name} ${k}`, t[k]]);
+      if (String(t[k] || '').length > ALEA_BOX) bad.push(`${name} ${k}: over ${ALEA_BOX} characters`);
+    }
+  };
   const same = (a, b) => a && b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
   for (const x of review.issues) {
     const t = (w.issues || []).find((y) => y.n === x.n);
@@ -549,7 +591,7 @@ function aleaCheckWriting(w, review, content) {
     }
     if (x.fix_problem) texts.push([`issue ${x.n} fix`, t.fix]);
     if (x.effect_problem) texts.push([`issue ${x.n} effect`, t.effect]);
-    if (x.expert) texts.push([`issue ${x.n} expert_note`, t.expert_note]);
+    asked(`issue ${x.n}`, x, t);
   }
   if ((w.additional || []).length !== review.additional.length) bad.push(`write ${review.additional.length} additional issue(s)`);
   (w.additional || []).forEach((x, i) => { if (same(x.fix, x.effect)) bad.push(`additional ${i + 1}: fix and effect say the same`); });
@@ -557,7 +599,7 @@ function aleaCheckWriting(w, review, content) {
     const file = String(review.additional[i]?.where || '').match(/[\w./-]*\w\.\w+/)?.[0].split('/').pop();
     if (file && !String(x.problem).includes(file)) bad.push(`additional ${i + 1} problem: name the file, ${review.additional[i].where}, in a sentence; the form has no box for it`);
   });
-  (w.additional || []).forEach((x, i) => { for (const k of ['title', 'problem', 'fix', 'effect']) texts.push([`additional ${i + 1} ${k}`, x[k]]); });
+  (w.additional || []).forEach((x, i) => { for (const k of ['title', 'problem', 'fix', 'effect']) texts.push([`additional ${i + 1} ${k}`, x[k]]); if (review.additional[i]) asked(`additional ${i + 1}`, review.additional[i], x); });
   for (const [where, text] of texts) {
     if (!String(text || '').trim()) { bad.push(`${where} is empty`); continue; }
     if (/`/.test(text) && !/description|result/.test(where)) bad.push(`${where}: no backticks, the page shows them as they are`);
@@ -591,8 +633,8 @@ function aleaLayout(w) {
   const tidy = (x, keys) => ({ ...x, ...Object.fromEntries(keys.map((k) => [k, aleaParagraphs(x[k])])) });
   return {
     ...tidy(w, ['hold_check']),
-    issues: w.issues.map((x) => tidy(x, ['description', 'fix', 'effect', 'expert_note'])),
-    additional: w.additional.map((x) => ({ ...tidy(x, ['problem', 'fix', 'effect']), title: x.title.replace(/\s+/g, ' ') }))
+    issues: w.issues.map((x) => tidy(x, ['description', 'fix', 'effect', 'reason', 'high_where', 'high_change'])),
+    additional: w.additional.map((x) => ({ ...tidy(x, ['problem', 'fix', 'effect', 'reason', 'high_where', 'high_change']), title: x.title.replace(/\s+/g, ' ') }))
   };
 }
 
@@ -611,22 +653,32 @@ async function aleaWriteUp(cfg, docs, data, review, usage) {
   let bad = ['the writer handed nothing over'];
   for (let draft = 1; draft <= ALEA_DRAFTS; draft++) {
     const msg = await slaClaude(cfg, {
-      model: cfg.TB_WRITER_MODEL, max_tokens: 16000, thinking: { type: 'adaptive' },
+      model: cfg.TB_WRITER_MODEL, max_tokens: 24000, thinking: { type: 'adaptive' },
       system: [{ type: 'text', text: ALEA_WRITER }, { type: 'text', text: `<document path="CLAUDE.md">\n${rules}\n</document>` }],
       tools: [ALEA_WRITE_TOOL], messages
     }, aleRun.abort.signal);
     slaCount(usage, msg.usage);
     if (msg.stop_reason === 'refusal') throw slaRefusal(msg, `The writer model (${cfg.TB_WRITER_MODEL})`, null);
     if (!/sonnet/i.test(msg.model || cfg.TB_WRITER_MODEL)) throw new Error(`The text came back from ${msg.model}, not a Sonnet, which CLAUDE.md does not allow.`);
+    if (msg.stop_reason === 'max_tokens') { // cut off: a half text is not kept
+      bad = ['a draft was cut off before its end'];
+      aleaLog(`The draft was cut off before its end${draft < ALEA_DRAFTS ? '; asked for again' : ''}.`);
+      continue;
+    }
     messages.push({ role: 'assistant', content: msg.content });
-    const call = msg.content.find((b) => b.type === 'tool_use');
+    const calls = msg.content.filter((b) => b.type === 'tool_use');
+    const call = calls.at(-1);
     if (!call) { messages.push({ role: 'user', content: 'Hand the text over by calling write_review.' }); continue; }
     bad = aleaCheckWriting(call.input || {}, review, data.content);
     if (!bad.length) return aleaLayout(call.input);
     aleaLog(`The draft broke ${bad.length} rule${bad.length === 1 ? '' : 's'}${draft < ALEA_DRAFTS ? '; sent back to the writer' : ''}.`);
     messages.push({
       role: 'user',
-      content: [{ type: 'tool_result', tool_use_id: call.id, is_error: true, content: `Not accepted. Correct these, change no fact, and send everything again:\n${bad.map((x) => `- ${x}`).join('\n')}` }]
+      // Each call must be answered, or the next request is refused.
+      content: calls.map((c) => ({
+        type: 'tool_result', tool_use_id: c.id, is_error: true,
+        content: c === call ? `Not accepted. Correct these, change no fact, and send everything again:\n${bad.map((x) => `- ${x}`).join('\n')}` : 'Not read: call write_review once, with everything.'
+      }))
     });
   }
   throw new Error(`The text still breaks the writing rules after ${ALEA_DRAFTS} drafts: ${bad.slice(0, 5).join('; ')}`);
@@ -634,31 +686,40 @@ async function aleaWriteUp(cfg, docs, data, review, usage) {
 
 /* ---------- the answers, and the review file ---------- */
 
+// The page's boxes for the reason, and for what makes a High.
+const aleaAsked = (x, t) => ({
+  note: t.reason.trim(),
+  ...(x.severity === 'High' ? { evidence_type: x.high.evidence_type, example: t.high_where.trim(), impact: t.high_change.trim() } : {})
+});
+
 // The answers for the page, and what is left for the user to do there.
 function aleaAnswers(review, w) {
   const todo = [];
   const issues = review.issues.map((x) => {
     const t = w.issues.find((y) => y.n === x.n);
-    const row = { n: x.n, severity: x.severity };
+    const row = { n: x.n, severity: x.severity, ...aleaAsked(x, t) };
     if (x.fix_problem) row.fix = t.fix.trim();
     if (x.effect_problem) row.effect = t.effect.trim();
     if (x.file_edit) {
       todo.push(`Issue ${x.n}: attach the edit to ${x.file_edit.path} (Suggest file edit, then Attach change), then press ${x.decision}`
-        + `${x.expert ? ` (${x.expert.type}, with the note in the review file)` : ''}.`);
+        + `${x.expert ? ` (${x.expert.type})` : ''}.`);
       return row;
     }
     row.decision = x.decision;
-    if (x.expert && x.decision === 'Ask an expert') Object.assign(row, { route: x.expert.type, note: t.expert_note.trim() });
+    if (x.expert && x.decision === 'Ask an expert') row.route = x.expert.type;
     return row;
   });
   const additional = review.additional.map((x, i) => {
     const t = w.additional[i];
     // The form has three boxes, a severity and a decision. The title leads the
     // first box, whose text names the file.
-    return { problem: `${t.title.trim()}\n\n${t.problem.trim()}`, fix: t.fix.trim(), effect: t.effect.trim(), severity: x.severity, decision: 'Approve' };
+    return { problem: `${t.title.trim()}\n\n${t.problem.trim()}`, fix: t.fix.trim(), effect: t.effect.trim(), severity: x.severity, ...aleaAsked(x, t), decision: 'Approve' };
   });
   return { answers: { issues, additional }, todo };
 }
+
+const aleaHighMd = (x, t) => (x.severity === 'High'
+  ? ['', `Evidence for High (${x.high.evidence_type}): ${t.high_where}`, '', `How the score would change: ${t.high_change}`] : []);
 
 const aleaDiff = (e) => (e ? `\n\`${e.path}\`\n\n\`\`\`diff\n${e.diff.trimEnd()}\n\`\`\`\n` : '');
 
@@ -673,14 +734,14 @@ function aleaReviewMd(data, review, w) {
     out.push('', `### ${p.title}`, `- Decision: ${how}`, `- Severity: ${x.severity}`, '', t.description);
     if (x.fix_problem) out.push('', `Revised fix: ${t.fix}`);
     if (x.effect_problem) out.push('', `What it would solve: ${t.effect}`);
-    if (x.expert) out.push('', `Note for the expert (${x.expert.type}): ${t.expert_note}`);
+    out.push('', `${x.decision === 'Ask an expert' ? `Note for the expert (${x.expert.type})` : 'Why this decision'}: ${t.reason}`, ...aleaHighMd(x, t));
     if (x.file_edit) out.push(aleaDiff(x.file_edit));
   }
   out.push('', '## Additional issues');
   if (!review.additional.length) out.push('', 'None.');
   review.additional.forEach((x, i) => {
     const t = w.additional[i];
-    out.push('', `### ${t.title}`, `- File: ${x.where}`, `- Severity: ${x.severity}`, '', t.problem, '', t.fix, '', t.effect, aleaDiff(x.file_edit));
+    out.push('', `### ${t.title}`, `- File: ${x.where}`, `- Severity: ${x.severity}`, '', t.problem, '', t.fix, '', t.effect, '', `Why this decision: ${t.reason}`, ...aleaHighMd(x, t), aleaDiff(x.file_edit));
   });
   return `${out.join('\n').trim()}\n`;
 }
@@ -709,43 +770,7 @@ async function aleaReach(after) {
   throw new Error(`No task was claimed: ${r.why}. The page as it stood is in ${path}.`);
 }
 
-/* ---------- the task, shown on the page ----------
-   While the answers wait to go in, the ALE page itself is taken through every
-   issue, the run details and the task files those list, beside what the review
-   says of each. It starts by itself when the computer has been used in the last ten
-   minutes, else at the first touch of it, or on Start watching: the site times
-   the work, so nothing plays to an empty chair. From then on it needs no hand,
-   and stops only on Pause, on a dialog of the page's, with the computer locked,
-   or while the tab is behind another. The page is filled when the wait is over, whatever is
-   showing; Fill now ends the wait early. */
-
-const ALEA_THERE = 600;      // seconds since the computer was last used, to start
-const ALEA_LONGEST = 90000; // the most one item is shown for
-
-function aleaItems(content, review, written, files) {
-  const issues = review.issues.map((x) => ({
-    show: { issue: x.n }, label: `Issue ${x.n}`,
-    note: `${x.decision} · ${x.severity}\n${written.issues.find((y) => y.n === x.n).description}`
-  }));
-  const runs = content.runsTitle ? [{ show: { runs: true }, label: 'Run details', note: 'What the saved runs did.' }] : [];
-  // Only the files listed: by an issue on the page, as where it is or what its
-  // fix changes, or by the review. The rest of the picker is left out.
-  const said = [
-    ...content.issues.flatMap((x) => [x.where && `Issue ${x.n}, where: ${x.where}`,
-      ...(x.diffs || []).map((d) => d.file && `Issue ${x.n}, proposed change: ${d.file}`)]),
-    ...review.issues.flatMap((x) => (x.checked || []).map((t) => `Issue ${x.n}, checked: ${t}`)),
-    ...review.additional.map((x, i) => `Additional issue ${i + 1}, ${x.where}: ${written.additional[i].title}`)
-  ].filter(Boolean);
-  const base = (path) => path.split('/').pop();
-  const names = (text, name) => new RegExp(`(?<![\\w./-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/-]|\\.\\w)`).test(text);
-  const listed = files.map((f) => {
-    // A bare file name counts when only one file has it.
-    const alone = files.filter((y) => base(y.path) === base(f.path)).length === 1;
-    const about = said.filter((t) => names(t, f.path) || (alone && names(t, base(f.path))));
-    return { show: { file: f.path }, label: f.path, about, note: about.join('\n') };
-  }).filter((f, i) => f.about.length && !files[i].extra); // the picker has no such file
-  return [...issues, ...runs, ...listed];
-}
+/* ---------- the run, and the wait before the fill ---------- */
 
 // The run does not depend on which tab is in front. The panel takes a lock and
 // has the page take one, so that Chrome freezes neither, and Chrome is asked
@@ -767,63 +792,23 @@ function aleaLetGo(run) {
   chrome.tabs.update(run.tabId, { autoDiscardable: true })?.catch?.(() => { /* the tab has gone */ });
 }
 
-async function aleaWaitForFill(ms, items) {
+// The answers wait to go in, while the review file can be read. The page is
+// left as it is; Fill now ends the wait early.
+async function aleaWaitForFill(ms) {
   const run = aleRun;
-  const until = Date.now() + ms;
-  Object.assign(run, { fillNow: false, paused: false, watching: false, wait: until });
-  $('aleLookPause').textContent = 'Start watching';
-  $('aleLookNote').textContent = '';
-  $('aleLook').hidden = false;
-  aleaBeep();
-  let at = -1;
-  let left = 0;
-  let last = Date.now();
+  Object.assign(run, { fillNow: false, wait: Date.now() + ms });
+  $('aleWait').hidden = false;
+  aleaRender();
   try {
-    while (!run.fillNow && Date.now() < until) {
-      await slaSleep(500, run.abort.signal);
-      const now = Date.now();
-      const step = now - last;
-      last = now;
-      let here = false;
-      try {
-        // A page that does not answer must not hold up the wait.
-        const p = await Promise.race([aleaCommand('present'), slaSleep(5000).then(() => ({ hidden: true }))]);
-        const using = await chrome.idle.queryState(ALEA_THERE);
-        here = !p.hidden && using !== 'locked';
-        if (here && !run.watching && using === 'active') {
-          run.watching = true;
-          $('aleLookPause').textContent = 'Pause';
-        }
-      } catch { /* the page is not answering; the next look asks again */ }
-      if (run.paused || run.asked || !here || !run.watching) {
-        run.page = run.paused ? 'Paused by you' : run.asked ? 'The page is asking something' : !here ? 'The review goes on in the background; the task view waits for you on the ALE tab' : 'Starts when you are back at the computer';
-        continue;
-      }
-      left -= step;
-      if (at < 0 || (left <= 0 && at < items.length - 1)) {
-        at++;
-        const rest = items.slice(at).length;
-        left = Math.min(ALEA_LONGEST, Math.max(0, until - now) / rest);
-        $('aleLookNote').textContent = `${items[at].label}\n${items[at].note}`;
-        try { await aleaCommand('show', items[at].show); } catch (e) { setStatus(e.message, 'err'); }
-      }
-      run.page = left <= 0 && at === items.length - 1 ? `All ${items.length} shown` : `Showing ${at + 1} of ${items.length}: ${items[at].label}`;
-    }
+    while (!run.fillNow && Date.now() < run.wait) await slaSleep(Math.min(500, Math.max(1, run.wait - Date.now())), run.abort.signal);
   } finally {
     run.wait = null;
-    run.page = null;
-    $('aleLook').hidden = true;
+    $('aleWait').hidden = true;
+    aleaRender();
   }
-  if (at < items.length - 1) aleaLog(`${at + 1} of ${items.length} issues and files were shown before the wait ended.`);
 }
 
-$('aleLookPause').addEventListener('click', () => {
-  if (!aleRun) return;
-  if (!aleRun.watching) aleRun.watching = true;
-  else aleRun.paused = !aleRun.paused;
-  $('aleLookPause').textContent = aleRun.paused ? 'Go on' : 'Pause';
-});
-$('aleLookFill').addEventListener('click', () => { if (aleRun) aleRun.fillNow = true; });
+$('aleFillNow').addEventListener('click', () => { if (aleRun) aleRun.fillNow = true; });
 
 // Submitted, and on to the dashboard. The page may be gone before it answers;
 // one that is no longer the task's has taken the review.
@@ -885,8 +870,8 @@ async function aleaTask(cfg, docs) {
   const [lo, hi] = tbaFillRange('ale', '540-660');
   const ms = Math.round((lo + Math.random() * (Math.max(hi, lo) - lo)) * 1000);
   if (ms) {
-    aleaLog(`Waiting ${tbaFor(ms)} before filling the page. Every issue and the files they list are shown on the page meanwhile, by itself while you are at the computer. Fill now goes on at once; Stop keeps the page as it is.`);
-    await aleaWaitForFill(ms, aleaItems(c, review, written, files));
+    aleaLog(`Waiting ${tbaFor(ms)} before filling the page. The review to read is ${reviewPath}, and the task's files are in tasks/${name}/. Fill now goes on at once; Stop keeps the page as it is.`);
+    await aleaWaitForFill(ms);
   }
 
   aleaLog('Filling the page…');

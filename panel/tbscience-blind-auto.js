@@ -49,8 +49,8 @@
 
 const TBBA_DEFAULTS = {
   ANTHROPIC_API_KEY: '',
-  TB_REVIEW_MODEL: 'claude-opus-5-5',
-  TB_WRITER_MODEL: 'claude-sonnet-5-5',
+  TB_REVIEW_MODEL: 'claude-opus-5-6',
+  TB_WRITER_MODEL: 'claude-sonnet-5-6',
   TB_REVIEW_EFFORT: 'high',
   TB_MAX_TURNS: '120',
   TB_RETRY_MINUTES: '10'

@@ -41,8 +41,8 @@
 
 const SLA_DEFAULTS = {
   ANTHROPIC_API_KEY: '',
-  SL_REVIEW_MODEL: 'claude-opus-5-5',
-  SL_WRITER_MODEL: 'claude-sonnet-5-5',
+  SL_REVIEW_MODEL: 'claude-opus-5-6',
+  SL_WRITER_MODEL: 'claude-sonnet-5-6',
   SL_REVIEW_EFFORT: 'high',
   SL_REVIEW_MINUTES: '25',
   SL_MAX_TURNS: '90',
@@ -820,7 +820,7 @@ function slaRunTool(name, input, zips, cmp) {
 
 // `signal` is the run's Stop: Suite Life's by default, or TB Science's.
 async function slaClaude(cfg, body, signal = slaRun?.abort.signal) {
-  const fallbacks = /claude-(opus-5|fable-5|sonnet-5-5)/.test(body.model);
+  const fallbacks = /claude-(opus-5|fable-5|sonnet-5-[56])/.test(body.model);
   let withFallbacks = fallbacks;
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw new Error('Stopped.');
@@ -831,7 +831,8 @@ async function slaClaude(cfg, body, signal = slaRun?.abort.signal) {
       // The request comes from an extension page, which the API counts as a browser.
       'anthropic-dangerous-direct-browser-access': 'true'
     };
-    const sent = { ...body };
+    // Said outright, since the models' own default differs between versions.
+    const sent = { ...(fallbacks ? { output_config: { effort: 'medium' } } : {}), ...body };
     if (withFallbacks) {
       // A request the safety classifiers decline is re-run on another model.
       headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';

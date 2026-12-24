@@ -72,6 +72,21 @@ function aleMatchFiles(paths, entries) {
   ];
 }
 
+// The page says which files its zip leaves out ("12 unavailable here. See
+// OMITTED.txt."), and its picker may show them all the same.
+async function aleReadOmitted(data, files, tabId) {
+  const paths = files.filter((f) => !f.entry && !ALE_IMAGE.test(f.path)).map((f) => f.path);
+  if (!paths.length) return;
+  let got = [];
+  try {
+    got = (await send({ type: 'COMMAND', name: 'files', args: { paths }, options: { project: 'ale' } }, tabId)).result || [];
+  } catch { /* they stay listed as not in the zip */ }
+  for (const g of got) {
+    const f = data.content.files.find((x) => x.path === g.path);
+    if (typeof g.text === 'string') { f.text = g.text; delete f.note; } else if (g.image) { f.image = true; delete f.note; } else if (g.note) f.note = `not in the downloaded zip; the page says: ${g.note}`;
+  }
+}
+
 const ALE_IMAGE = /\.(png|jpe?g|gif|webp|bmp|tiff?|svg)$/i;
 
 // The contents, put into a catch that only listed the files. Without the zip
@@ -92,8 +107,9 @@ async function aleAddFiles(data, meta, tabId, signal) {
         : entry.text !== null ? {} : ALE_IMAGE.test(path) ? { image: true }
           : { note: entry.bytes ? 'not a text file' : 'could not be unpacked' })
     }));
+    await aleReadOmitted(data, files, tabId);
     Object.assign(meta, {
-      files: files.length, read: files.filter((f) => typeof f.entry?.text === 'string').length,
+      files: files.length, read: data.content.files.filter((f) => typeof f.text === 'string').length,
       images: data.content.files.filter((f) => f.image).length
     });
     return { bytes, files };
@@ -115,7 +131,12 @@ function aleRenderIssue(x) {
   if (x.fixState) lines.push(`Fix: ${x.fixState}`);
   if (x.attached) lines.push(tbsField('Attached edit', x.attached));
   lines.push(`Review: ${x.decision || '(no decision)'} · severity ${x.severity || '(none)'}`);
-  if (x.route || x.note) lines.push(tbsField(`Expert (${x.route || 'no expertise chosen'})`, x.note));
+  if (x.decision === 'Ask an expert') lines.push(tbsField('Expert', x.route || 'no expertise chosen'));
+  if (x.note) lines.push(tbsField('Why', x.note));
+  if (x.severity === 'High') {
+    lines.push(tbsField('Evidence for High', x.evidence_type), tbsField('Where to check it', x.example), tbsField('How the score would change', x.impact));
+  }
+  if (x.lacks.length) lines.push(`Still needs: ${x.lacks.join(', ')}`);
   return lines.join('\n');
 }
 
@@ -153,18 +174,21 @@ PROJECTS.ale = {
 
 "answers": {
   "issues": [
-    { "n": 1, "severity": "High", "decision": "Approve" },
-    { "n": 2, "severity": "Low", "decision": "Reject" },
+    { "n": 1, "severity": "High", "decision": "Approve", "note": "Why, in one short reason",
+      "evidence_type": "Run", "example": "Run 2, step 13", "impact": "How the score would change" },
+    { "n": 2, "severity": "Low", "decision": "Reject", "note": "…" },
     { "n": 3, "severity": "Medium", "decision": "Ask an expert",
       "route": "Coding", "note": "I checked … Look at tests/scoring.py" }
   ],
   "additional": [
     { "problem": "What goes wrong, and in which file", "fix": "…",
-      "effect": "What this improves", "severity": "Medium", "decision": "Approve" }
+      "effect": "What this improves", "severity": "Medium", "decision": "Approve", "note": "…" }
   ]
 }
 
 "fix" and "effect" on an issue rewrite its wording through Edit fix.
+"note" is the reason the page asks for with every decision. A High also
+needs "evidence_type" (Run, Test or Plausible), "example" and "impact".
 Severity is High, Medium, Low, No issue or Unsure. Anything left
 out or null is left alone on the page.`,
 

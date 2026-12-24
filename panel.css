@@ -794,8 +794,7 @@ button.tab[aria-selected="true"].auto-running::after { background: var(--accent-
   font: inherit;
 }
 
-/* ALE: what the review says of the item on the page, shown while the page waits to be filled. */
+/* The ALE auto reviews: shown while the page waits to be filled. */
 .auto-look { flex: none; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
-.auto-look-note { margin: 0 0 6px; max-height: 110px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .auto-look-row { display: flex; gap: 12px; }
-#aleLookFill, #albFillNow { margin-left: auto; }
+#aleFillNow, #albFillNow { margin-left: auto; }

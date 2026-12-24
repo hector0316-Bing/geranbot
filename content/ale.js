@@ -9,8 +9,10 @@
 
    An issue carries its explanation, the evidence of two saved runs, the
    proposed fix and its file change. It is answered with a severity and a
-   decision: Approve, Reject or Ask an expert (which takes an expertise and a
-   note). "Edit fix" opens the fix's wording and what it would improve.
+   decision: Approve, Reject or Ask an expert (which takes an expertise). Every
+   decision needs a reason, and a High severity three answers more: the kind of
+   evidence, where to check it, and how the score would change. "Edit fix"
+   opens the fix's wording and what it would improve.
 
    Only a page with nothing answered has been seen. Not seen, and so handled
    by what each control says it is, or left to the user: the "+ Add issue and
@@ -87,15 +89,20 @@ function aleVoteOf(det) {
 const aleField = (det, name) => det.querySelector(`[data-field="${name}"]`);
 const aleValue = (det, name) => (aleField(det, name)?.value || '').trim();
 
+// "What makes this High?": asked of a High issue only, and hidden otherwise.
+const ALE_BASIS = { evidence_type: 'evidence type', example: 'where to check it', impact: 'how the score would change' };
+const ALE_LONGEST = 2000; // characters, the page's limit on the last two
+
 // What an issue still needs before the review can go in; empty when nothing.
 function aleLacks(det) {
   const out = [];
   if (!aleValue(det, 'severity')) out.push('severity');
   const vote = aleVoteOf(det);
   if (det.querySelector('[data-vote]') && !vote) out.push('decision');
-  if (vote === ALE_VOTES.Route) {
-    if (!aleValue(det, 'route')) out.push('expertise');
-    if (!aleValue(det, 'note')) out.push('note for the expert');
+  if (vote === ALE_VOTES.Route && !aleValue(det, 'route')) out.push('expertise');
+  if (aleField(det, 'note') && !aleValue(det, 'note')) out.push('reason for the decision');
+  if (aleValue(det, 'severity') === 'High') {
+    for (const [k, what] of Object.entries(ALE_BASIS)) if (aleField(det, k) && !aleValue(det, k)) out.push(what);
   }
   return out;
 }
@@ -128,6 +135,7 @@ function aleReadIssue(det, i) {
     decision: aleVoteOf(det),
     route: aleValue(det, 'route') || null,
     note: aleValue(det, 'note'),
+    ...Object.fromEntries(Object.keys(ALE_BASIS).map((k) => [k, aleValue(det, k) || null])),
     lacks: aleLacks(det)
   };
 }
@@ -135,7 +143,9 @@ function aleReadIssue(det, i) {
 /* ---------- the added issue's form ----------
    Known from a screenshot: "New issue 1 · Untitled" folds round three boxes -
    What goes wrong?, Fix, What would this fix improve? - an optional file edit,
-   a required severity, and Approve, Reject, Ask an expert and Remove. There is
+   a required severity, and Approve, Reject, Ask an expert and Remove. Since
+   then the page asks each issue for a reason, and for what makes one High; the
+   form is taken to ask the same, under the same names. There is
    no box for a title or a file. Its markup is unseen, so each control is known
    by its placeholder first, then its data-field and label. */
 
@@ -148,7 +158,8 @@ const aleAddedVote = (el) => aleVoteOf(el)
 // What an added issue still needs: the page counts one as pending until then.
 function aleAddedLacks(el) {
   const c = aleAddedControls(el);
-  const out = ['problem', 'fix', 'effect', 'severity'].filter((k) => c[k] && !c[k].value.trim());
+  const asked = ['problem', 'fix', 'effect', 'severity', 'note', ...(c.severity?.value === 'High' ? Object.keys(ALE_BASIS) : [])];
+  const out = asked.filter((k) => c[k] && !c[k].value.trim()).map((k) => (k === 'note' ? 'reason for the decision' : ALE_BASIS[k] || k));
   if (aleVoteButton(el, 'Accept') && !aleAddedVote(el)) out.push('decision');
   return out;
 }
@@ -169,8 +180,12 @@ function aleAddedControls(el) {
     const field = String(ctl.dataset.field || '').toLowerCase();
     const hint = aleHint(ctl);
     const says = String(ctl.placeholder || '').toLowerCase();
-    if (/what did you check/.test(says)) continue; // the note for an expert
-    if (/what goes wrong/.test(says)) put('problem', ctl);
+    if (/^(note|evidence_type|example|impact)$/.test(field)) put(field, ctl);
+    else if (/one short reason|what did you check/.test(says) || /why did you choose/.test(hint)) put('note', ctl);
+    else if (/evidence type/.test(hint) || (ctl.tagName === 'SELECT' && aleOption(ctl, 'Plausible'))) put('evidence_type', ctl);
+    else if (/where can we check/.test(hint)) put('example', ctl);
+    else if (/how would the score change/.test(hint)) put('impact', ctl);
+    else if (/what goes wrong/.test(says)) put('problem', ctl);
     else if (/smallest change/.test(says)) put('fix', ctl);
     else if (/agent or author see/.test(says)) put('effect', ctl);
     else if (/^(severity|fix|effect|title)$/.test(field)) put(field, ctl);
@@ -187,7 +202,10 @@ function aleAddedControls(el) {
 
 function aleReadAdded(el) {
   const out = {};
-  for (const [role, ctl] of Object.entries(aleAddedControls(el))) out[role] = (ctl.value || '').trim();
+  const c = aleAddedControls(el);
+  for (const role of ALE_ADDED) {
+    if (c[role] && !(ALE_BASIS[role] && c.severity?.value !== 'High')) out[role] = (c[role].value || '').trim();
+  }
   if (!Object.keys(out).length) out.problem = aleText(el);
   const vote = aleAddedVote(el);
   if (vote) out.decision = vote;
@@ -229,13 +247,32 @@ async function aleShowTab(name) {
   return aleRedraw(() => tab.click());
 }
 
+// The page's own word on the file shown, "instruction.md · 3,176 bytes in
+// source": its size, or null when it says nothing of this file.
+function aleSourceBytes(path) {
+  const said = Array.from(document.querySelectorAll('#materials [role="status"]')).map((s) => oneLine(s.textContent))
+    .find((t) => t.startsWith(path) && /\bbytes?\b/.test(t));
+  const n = said?.slice(path.length).match(/([\d,.\s]*\d)\s*bytes?\b/)?.[1].replace(/\D/g, '');
+  return n ? Number(n) : null;
+}
+
+// The viewer is a text box, drawn before its contents are put in.
+const aleBoxEmpty = (path) => {
+  const box = aleWrap()?.querySelector('textarea');
+  return !!box && !box.value && aleSourceBytes(path) !== 0;
+};
+
 async function aleShowFile(path) {
   const picker = alePicker();
   if (!picker) return false;
-  if (picker.value === path) return true;
   const start = Date.now();
+  if (picker.value === path) {
+    await until(() => !aleStillLoading() && !aleBoxEmpty(path), { timeout: 6000 });
+    return true;
+  }
   return aleRedraw(() => setDiscrete(picker, path), () => {
     if (aleStillLoading() || !aleWrap()) return false;
+    if (aleBoxEmpty(path) && Date.now() - start < (aleSourceBytes(path) ? 6000 : 1500)) return false;
     // Nothing in it yet: still on its way, or an empty file.
     if (!aleWrap().childNodes.length && Date.now() - start < 1500) return false;
     const now = alePicker();
@@ -249,7 +286,7 @@ function aleReadShown(path) {
   if (!wrap) return { path, text: null, note: 'the page showed nothing' };
   if (wrap.querySelector('img')) return { path, text: null, image: true };
   const box = wrap.querySelector('textarea');
-  if (box) return { path, text: box.value };
+  if (box) return box.value || !aleSourceBytes(path) ? { path, text: box.value } : { path, text: null, note: 'the page showed it empty' };
   const pre = wrap.querySelector('pre, code');
   if (pre || wrap.querySelector('.line')) return { path, text: aleCode(pre || wrap) };
   // Whatever the page says of a file it cannot show, or a viewer not seen yet.
@@ -304,9 +341,8 @@ async function aleZip({ press = false } = {}) {
   } catch { return { press: true }; }
 }
 
-async function aleReadFiles() {
+async function aleReadFiles(paths = aleFilePaths()) {
   const files = [];
-  const paths = aleFilePaths();
   for (const [i, path] of paths.entries()) {
     checkCancelled();
     progress = { index: i + 1, total: paths.length, phase: 'reading', unit: 'file', text: `Reading file ${i + 1} of ${paths.length}: ${path}` };
@@ -315,12 +351,20 @@ async function aleReadFiles() {
   return files;
 }
 
+// Files the zip left out, read off the picker.
+async function aleFiles({ paths }) {
+  if (busy) throw new Error('Already working. Press Stop first.');
+  busy = true;
+  cancelled = false;
+  try { return await aleWithMaterials(() => aleReadFiles(paths)); } finally { busy = false; progress = null; }
+}
+
 // The Guidelines and Diff tabs, as text.
 async function aleReadTab(name) {
   if (!aleTab(name) || !await aleShowTab(name)) return null;
   await until(() => !/^\s*loading/i.test(document.querySelector('#files')?.textContent || ''), { timeout: 5000 });
   const copy = document.querySelector('#materials .inside-files')?.cloneNode(true);
-  copy?.querySelector('#tabs')?.remove();
+  copy?.querySelectorAll('#tabs, [data-review-zip]').forEach((x) => x.remove());
   return aleText(copy) || null;
 }
 
@@ -405,8 +449,9 @@ async function readAle(options = {}) {
   };
   const answers = {
     issues: issues.map((x) => {
-      const row = { n: x.n, severity: x.severity, decision: x.decision, fix: x.fix, effect: x.effect };
-      if (x.decision === ALE_VOTES.Route) Object.assign(row, { route: x.route, note: x.note });
+      const row = { n: x.n, severity: x.severity, decision: x.decision, note: x.note || null, fix: x.fix, effect: x.effect };
+      if (x.decision === ALE_VOTES.Route) row.route = x.route;
+      if (x.severity === 'High') for (const k of Object.keys(ALE_BASIS)) row[k] = x[k];
       return row;
     }),
     additional: added
@@ -437,8 +482,10 @@ function aleOption(sel, v) {
   return opts.find((o) => norm(o.value) === want) || opts.find((o) => norm(o.textContent) === want) || null;
 }
 
-const ALE_ROW = ['n', 'severity', 'decision', 'fix', 'effect', 'route', 'note', 'reason'];
-const ALE_ADDED = ['title', 'file', 'problem', 'fix', 'effect', 'severity', 'decision'];
+// In the order they are written: a severity of High brings up its three
+// questions, and a decision may be refused without its reason.
+const ALE_ROW = ['n', 'severity', 'decision', 'fix', 'effect', 'route', 'note', 'reason', ...Object.keys(ALE_BASIS)];
+const ALE_ADDED = ['title', 'file', 'problem', 'fix', 'effect', 'severity', ...Object.keys(ALE_BASIS), 'note', 'decision'];
 
 function aleNormalize(input) {
   let data = typeof input === 'string' ? JSON.parse(input) : input;
@@ -461,8 +508,21 @@ function aleNormalize(input) {
   };
   const issues = rows(data.issues, ALE_ROW, 'issues');
   issues.forEach((r, i) => { r.n = Number(r.n ?? i + 1); });
-  const additional = rows(data.additional, ALE_ADDED, 'additional')
+  const additional = rows(data.additional, [...ALE_ADDED, 'reason'], 'additional')
     .filter((r) => Object.values(r).some((v) => String(v).trim()));
+
+  for (const [what, list] of [['Issue', issues], ['Additional issue', additional]]) {
+    list.forEach((r, i) => {
+      const name = `${what} ${what === 'Issue' ? r.n : i + 1}`;
+      if (r.reason !== undefined) { r.note ??= r.reason; delete r.reason; }
+      if (r.evidence_type !== undefined && !/^(run|test|plausible|saved agent run|reproduced test|plausible submission)$/i.test(String(r.evidence_type).trim())) {
+        throw new Error(`${name}: evidence_type "${r.evidence_type}" is not Run, Test or Plausible.`);
+      }
+      for (const k of ['example', 'impact']) {
+        if (String(r[k] ?? '').trim().length > ALE_LONGEST) throw new Error(`${name}: "${k}" is over the page's ${ALE_LONGEST} characters.`);
+      }
+    });
+  }
 
   const all = aleIssues();
   const seen = new Set();
@@ -606,45 +666,50 @@ async function applyAle(input, options = {}) {
         });
       }
 
-      if (row.severity !== undefined) {
-        await step((det) => aleChoose(aleField(det, 'severity'), row.severity, base));
-      }
+      const write = (key) => step(async (det) => {
+        const box = aleField(det, key);
+        if (!box) { missed.push(`${name} "${key}" - no such field`); return; }
+        await aleWriteBox(box, row[key], base, paste);
+      });
+      const press = () => step(async (det) => {
+        const button = (d) => d?.querySelector(`[data-vote="${row.vote}"]`);
+        const on = () => button(get())?.getAttribute('aria-pressed') === 'true';
+        if (on()) { unchanged(); return; } // a second press could take it back
+        skippedWrite = false;
+        const btn = button(det);
+        if (!btn) { missed.push(`${name} decision - no ${ALE_VOTES[row.vote]} button`); return; }
+        btn.scrollIntoView({ block: 'center' });
+        await wait(base * 4);
+        btn.click();
+        await until(() => on() || document.querySelector('dialog[open]'), { timeout: 4000 });
+      });
+      const kept = (key) => {
+        const box = aleField(get(), key);
+        const now = aleValue(get(), key);
+        return box?.tagName === 'SELECT' ? now === aleOption(box, row[key])?.value : now === String(row[key]).trim();
+      };
 
-      if (row.vote) {
-        await step(async (det) => {
-          const button = (d) => d?.querySelector(`[data-vote="${row.vote}"]`);
-          const on = () => button(get())?.getAttribute('aria-pressed') === 'true';
-          if (on()) { unchanged(); return; } // a second press could take it back
-          skippedWrite = false;
-          const btn = button(det);
-          if (!btn) { missed.push(`${name} decision - no ${ALE_VOTES[row.vote]} button`); return; }
-          btn.scrollIntoView({ block: 'center' });
-          await wait(base * 4);
-          btn.click();
-          await until(() => on() || document.querySelector('dialog[open]'), { timeout: 4000 });
-        });
-      }
+      // Then the severity, which brings up what a High needs, and the reason:
+      // the page may refuse a decision that comes without them.
+      if (row.severity !== undefined) await write('severity');
+      const high = aleValue(get(), 'severity') === 'High';
+      if (high) await until(() => !aleField(get(), 'evidence_type')?.closest('[hidden]'), { timeout: 2000 });
+      const rest = [...(high ? Object.keys(ALE_BASIS) : []), 'note'].filter((k) => row[k] !== undefined);
+      for (const key of rest) await write(key);
 
-      if (row.vote === 'Route') {
-        for (const key of ['route', 'note']) {
-          await step(async (det) => {
-            const box = aleField(det, key);
-            if (!box) { missed.push(`${name} "${key}" - no such field`); return; }
-            await aleWriteBox(box, row[key], base, paste);
-          });
-        }
-      }
+      if (row.vote) await press();
+      if (row.vote === 'Route') { await write('route'); rest.push('route'); }
 
-      // Looked at again: the page may have redrawn it, or taken one back.
-      const det = get();
-      for (const key of ['fix', 'effect', 'severity', ...(row.vote === 'Route' ? ['route', 'note'] : [])]) {
-        if (row[key] === undefined || missed.some((m) => m.startsWith(`${name} "${key}"`))) continue;
-        const now = aleValue(det, key);
-        const ok = aleField(det, key)?.tagName === 'SELECT'
-          ? now === aleOption(aleField(det, key), row[key])?.value : now === String(row[key]).trim();
-        if (!ok) missed.push(`${name} "${key}" - the page did not keep it`);
+      // Looked at again: the page may have redrawn it, or taken one back. What
+      // it lost is written once more, and the decision pressed again if need be.
+      const failed = (key) => missed.some((m) => m.startsWith(`${name} "${key}"`));
+      if (row.severity !== undefined) rest.unshift('severity');
+      for (const key of rest) if (!failed(key) && !kept(key)) await write(key);
+      if (row.vote && missed.length === before && aleVoteOf(get()) !== ALE_VOTES[row.vote]) await press();
+      for (const key of ['fix', 'effect', ...rest]) {
+        if (row[key] !== undefined && !failed(key) && !kept(key)) missed.push(`${name} "${key}" - the page did not keep it`);
       }
-      if (row.vote && aleVoteOf(det) !== ALE_VOTES[row.vote]) missed.push(`${name} decision - the page did not keep ${ALE_VOTES[row.vote]}`);
+      if (row.vote && aleVoteOf(get()) !== ALE_VOTES[row.vote]) missed.push(`${name} decision - the page did not keep ${ALE_VOTES[row.vote]}`);
       if (missed.length === before) filled++;
     }
 
@@ -690,7 +755,12 @@ async function applyAle(input, options = {}) {
       for (const key of ALE_ADDED) {
         if (want[key] === undefined) continue;
         checkCancelled();
-        const ctl = aleAddedControls(await aleOpen(get))[key];
+        await aleOpen(get);
+        if (ALE_BASIS[key]) {
+          if (aleAddedControls(get()).severity?.value !== 'High') continue; // asked of a High only
+          await until(() => { const c = aleAddedControls(get())[key]; return c && !c.closest('[hidden]'); }, { timeout: 2000 });
+        }
+        const ctl = aleAddedControls(get())[key];
         if (!ctl) { missed.push(`${name} "${key}" - no such field on its form`); continue; }
         if (ctl.tagName === 'SELECT' && !aleOption(ctl, want[key])) { missed.push(`${name} "${key}" - the page does not offer "${want[key]}"`); continue; }
         await aleWriteBox(ctl, want[key], base, paste);
@@ -738,12 +808,6 @@ async function applyAle(input, options = {}) {
 
 /* ---------- for the auto review ---------- */
 
-/* ---------- showing the task to the user ----------
-   One issue, the run details or one file, opened on the page with the folds
-   inside it, and left there: the page is not scrolled, but for one jump to an
-   item that is out of sight. The panel plays it once the user is there, and
-   asks `present` whether the tab is still in front. */
-
 // Chrome may freeze a tab left behind, and a frozen page answers nothing. The
 // auto review has it hold the same lock a fill does, for the whole run.
 let aleHeld = false;
@@ -751,29 +815,6 @@ function aleHold({ on } = {}) {
   if (!!on === aleHeld) return;
   aleHeld = !!on;
   if (on) stayAwake(); else letSleep();
-}
-
-function alePresent() {
-  return { hidden: document.hidden };
-}
-
-async function aleShow({ issue, runs, file }) {
-  if (busy) throw new Error('The page is being read or filled.');
-  let el;
-  if (file) {
-    const box = document.querySelector('#materials');
-    box.open = true;
-    if (!await aleShowTab('Files') || !await aleShowFile(file)) throw new Error(`The page did not open ${file}.`);
-    el = box; // with the tabs and the picker at its head
-  } else {
-    el = runs ? document.querySelector('#runs') : await aleOpen(() => aleIssues()[issue - 1]);
-    if (!el) throw new Error(runs ? 'There are no run details on the page.' : `There is no issue ${issue} on the page.`);
-    el.open = true;
-    await wait(settleMs);
-    el.querySelectorAll('details').forEach((d) => { d.open = true; });
-  }
-  const top = el.getBoundingClientRect().top;
-  if (top < -2 || top > window.innerHeight * 0.6) el.scrollIntoView({ block: 'start' });
 }
 
 // "Leave site? Changes you made may not be saved." is Chrome's own box, and no
@@ -1050,7 +1091,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, zip: aleZip, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, claim: aleClaim, dialog: aleDialog, show: aleShow, present: async () => alePresent(), hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
+  commands: { state: async () => aleState(), image: aleImage, zip: aleZip, files: aleFiles, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, claim: aleClaim, dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

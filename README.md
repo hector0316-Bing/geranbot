@@ -1190,8 +1190,8 @@ Its code is in [content/suitelife-auto.js](content/suitelife-auto.js),
    is kept in the extension's local storage on this computer, or leave the
    box empty and put a `.env` file with `ANTHROPIC_API_KEY=…` beside
    `manifest.json` or in the reviewer folder. A typed key wins. [.env.example](.env.example) lists the optional
-   settings: the review model (`claude-opus-5-5`), the notes model
-   (`claude-sonnet-5-5`), the effort, and the minutes
+   settings: the review model (`claude-opus-5-6`), the notes model
+   (`claude-sonnet-5-6`), the effort, and the minutes
    entered as the review time (25). `.env` is git-ignored. Reload the extension after editing it.
 
 **Each task**, with the step shown in the log under the button:
@@ -1733,13 +1733,13 @@ Unticked, it reviews one task and stops. Its code is in
 2. **The files.** The **Download all task files** zip is saved as
    `task/<task-name>.zip` and unpacked into `task/<task-name>/`. If the zip
    cannot be fetched, the files the page shows are written there instead.
-3. **The review** (`claude-opus-5-5`, effort high). It reads the
+3. **The review** (`claude-opus-5-6`, effort high). It reads the
    instruction, the tests and the solution through tools (list, read, grep)
    and checks each finding the way the guideline asks: title, text,
    highlighted lines, severity and real issue, then the Recommended fix and
    what no finding covers. It hands back facts and verdicts, not prose. A
    finding it is unsure about is marked so, with the reason.
-4. **The writing** (`claude-sonnet-5-5`). Every text that goes into the page
+4. **The writing** (`claude-sonnet-5-6`). Every text that goes into the page
    is written from those facts alone, under CLAUDE.md's writing rules. The
    voice gate, a port of `tools/voice_gate.py`, must PASS on every field. A
    draft that fails goes back to the writer with the errors, at most twice.
@@ -1976,27 +1976,35 @@ answers so far), the run details and the additional issues. With **Include each
 task file's contents** ticked (the default) it also reads the Guidelines and
 Diff tabs, and every task file from the page's **Download review files (.zip)**.
 The zip is read in the panel, and Chrome's own download of it is cancelled, so
-nothing lands in Downloads. A listed file the zip does not hold is named in the
-status line; one only the zip has is added and marked. If the zip cannot be had,
+nothing lands in Downloads. A listed file the zip does not hold is read in
+the picker, and named in the status line if that fails too; one only the zip has is added and marked. If the zip cannot be had,
 the files are opened one by one in the picker instead, and the status line says
 so and why.
 
 ```json
 "answers": {
   "issues": [
-    { "n": 1, "severity": "High", "decision": "Approve" },
+    { "n": 1, "severity": "High", "decision": "Approve", "note": "Why, in short",
+      "evidence_type": "Run", "example": "Run 2, step 13",
+      "impact": "How the score would change" },
     { "n": 2, "severity": "Medium", "decision": "Ask an expert",
       "route": "Coding", "note": "I checked…" }
   ],
   "additional": [
     { "problem": "What goes wrong, and in which file", "fix": "…",
-      "effect": "What this improves", "severity": "Medium", "decision": "Approve" }
+      "effect": "What this improves", "severity": "Medium", "note": "…",
+      "decision": "Approve" }
   ]
 }
 ```
 
 Severity is High, Medium, Low, No issue or Unsure; the decision Approve,
-Reject or Ask an expert. `"fix"` and `"effect"` reword an issue's fix through
+Reject or Ask an expert. `"note"` is the page's **Why did you choose this?**,
+required with every decision. A High also needs `"evidence_type"` (Run, Test or
+Plausible), `"example"` (Where can we check it?) and `"impact"` (How would the
+score change?), the last two 2000 characters at most; with another severity
+they are left out. They go in before the decision, which the page may refuse
+without them. `"fix"` and `"effect"` reword an issue's fix through
 **Edit fix**, before its decision is pressed. A decision already pressed is
 not pressed again. An additional issue follows the page's **New issue** form:
 `problem` (What goes wrong?), `fix`, `effect` (What would this fix improve?),
@@ -2023,7 +2031,12 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    draft that breaks one goes back, at most four times. Any other model is refused.
 4. `reviews/<task>.md` is written in CLAUDE.md's format (with the time in its
    name if there is one already), and the record into `auto_reviews/`.
-5. After the wait chosen, the answers go into the page.
+   Each decision has its reason. A High also has its evidence type, where to
+   check it and how the score would change. Neither model hands over without
+   them, and a score that is not in the page or the grader is not guessed.
+5. After the wait chosen, the answers go into the page, or at once with **Fill
+   now**. The page is left as it is meanwhile: the log names the review file and
+   the folder of task files to read on this computer.
 6. With **Submit the review** ticked, Submit review is pressed and its **Quick
    check before submitting** answered: the recommendation the review came to
    (Essential, Helpful or Hold, with **What should we check?** filled in and
@@ -2051,27 +2064,10 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    `auto_reviews/`. The site checks in 90 minutes after a claim and wants an
    answer within 15, which only you can give.
 
-**The task, shown on the page.** During the wait of step 5 the ALE page itself
-is taken through every issue and its evidence, the run details, then the source
-files that are listed: named by an issue as where it is or what its fix
-changes, or by the review. The picker's other files are not shown. The review's
-decision and reasons are in the panel. The wait is shared evenly, up to 90 s
-each. The page is not scrolled, only brought to an item that is out of sight:
-scrolling through a long one is yours. It starts by itself
-when the computer has been used, in any program, in the last ten minutes, and
-then plays with no hand on the mouse or keyboard. After a longer absence it
-starts at your first touch of the mouse or a key, or on **Start watching**,
-since the site times your work. It stops while the tab is behind another, the
-computer is locked, or the page is asking something, and a check-in from the site is yours
-to answer. **Pause** stops it too. The page is filled when the wait ends, whatever is
-showing, or at once with **Fill now**.
-
 **Leaving the tab.** The run belongs to the tab it was started on and goes on
 while you work in another: the reading, the review, the wait, the fill and the
 submit. For the length of the run the page and the panel each hold a lock, so
-that Chrome does not freeze them, and the service worker keeps the time. Only
-the task view waits, since nobody can see it there; it picks up the same item
-when you are back. Closing the tab, or the panel, ends the run.
+that Chrome does not freeze them, and the service worker keeps the time. Closing the tab, or the panel, ends the run.
 
 **The voice check.** Every text for the page and the review file must pass
 before anything is filled: no em or en dash, no hyphen used as a dash, no colon,
