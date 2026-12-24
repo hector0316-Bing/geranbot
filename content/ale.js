@@ -854,11 +854,13 @@ window.addEventListener('beforeunload', (e) => {
 const aleDashboard = () => Array.from(document.querySelectorAll('button, a[href], [role="button"]'))
   .find((b) => isVisible(b) && !b.disabled && /^(go|return|back) to (the |my )?dashboard\b/i.test(buttonText(b).replace(/^[^a-z]+/i, ''))) || null;
 
+// Home from a review that is in: that button, else "← Dashboard" at the top.
 async function aleGoDashboard() {
-  const b = aleDashboard();
+  if (!isAlePage()) return { pressed: false };
+  const b = await until(aleDashboard, { timeout: 1500 }) || document.querySelector('[data-do="back"]');
   if (!b) return { pressed: false };
   setTimeout(() => b.click(), 50); // the answer goes out before the page does
-  return { pressed: true };
+  return { pressed: oneLine(b.textContent) || true };
 }
 
 function aleState() {
@@ -1049,41 +1051,63 @@ async function aleSubmit({ recommendation, reason = '', share = false } = {}) {
   }
 }
 
-// From the homepage: the first Claim on the task list, the prompt it may put
-// up, and the task's page. Neither the list nor the prompt has been seen (the
-// user described the list), so an unclear prompt is left open, unanswered.
-async function aleClaim() {
-  const claims = () => Array.from(document.querySelectorAll('button, a[href], [role="button"]'))
-    .filter((b) => isVisible(b) && !b.disabled && /^claim(?!ed)\b/i.test(buttonText(b)));
-  const prompt = () => document.querySelector('dialog[open]');
-  const leave = (why) => ({ claimed: false, why, html: document.body.outerHTML.slice(0, 400000) });
-  aleDashboard()?.click();
-  if (isAlePage()) {
-    // Submitting is expected to go home by itself; the page's own link if not.
-    if (!await until(() => !isAlePage(), { timeout: 8000, step: 200 })) {
-      if ((await aleDialog()).open) return leave('a dialog is still open on the task page');
-      document.querySelector('[data-do="back"]')?.click();
-    }
-  }
-  if (!await until(() => !isAlePage() && claims().length, { timeout: 20000, step: 250 })) {
-    return isAlePage() ? leave('the page did not go back to the task list') : { ...leave('no task with a Claim button is on the list'), none: true };
-  }
-  if ((await aleDialog()).open) return leave('a dialog is open over the task list');
-  const btn = claims()[0];
-  btn.scrollIntoView({ block: 'center' });
-  await wait(400);
-  btn.click();
-  await until(() => prompt() || isAlePage(), { timeout: 15000, step: 100 });
-  if (prompt()) {
-    await wait(400);
-    if (aleReportChoices(prompt()).some((c) => !c.made)) return leave('the claim prompt asks something only you can answer');
-    const go = Array.from(prompt().querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled
-      && /^(yes|claim|start|confirm|continue)\b/i.test(buttonText(b)));
-    if (go.length !== 1) return leave('it was not clear which button of the claim prompt to press');
-    go[0].click();
-  }
-  if (!await until(() => isAlePage() && !prompt(), { timeout: 20000, step: 200 })) return leave('Claim was pressed, but the task did not open');
-  return { claimed: true, task: aleHead().task };
+/* ---------- the task list ----------
+   The dashboard's table, #tasks: a row per task with its number, name, review
+   type, files, a status badge and a button. A review that has gone in says
+   "Submitted · …" and offers only "View review". One there is work on says
+   "Open" or "In progress", in the badge or on the button (the user's word; no
+   such row has been seen). Opening one may load a new page, which ends any
+   command still running, so each command here does one short step. */
+
+const ALE_FREE = /^(open|in progress|available|claim(?!ed)|continue|resume|start)\b/i;
+const aleBare = (el) => oneLine(el?.textContent).replace(/^[^\p{L}]+/u, '');
+
+function aleRows() {
+  return Array.from(document.querySelectorAll('#tasks tr')).map((tr) => {
+    const go = Array.from(tr.querySelectorAll('a[href], button, [role="button"]')).filter((b) => isVisible(b)).at(-1) || null;
+    const status = aleBare(tr.querySelector('.badge')) || aleBare(tr.children[3]);
+    const action = aleBare(go);
+    return {
+      go,
+      number: oneLine(tr.querySelector('small')?.textContent).match(/#\s*(\d+)/)?.[1] || go?.getAttribute('href')?.match(/\/review\/(\d+)/)?.[1] || null,
+      task: oneLine(tr.querySelector('strong')?.textContent) || null,
+      status,
+      action,
+      available: !!go && !go.disabled && go.getAttribute('aria-disabled') !== 'true'
+        && !/^view\b/i.test(action) && !/^submitted\b/i.test(status) && (ALE_FREE.test(status) || ALE_FREE.test(action)),
+      started: /^(in progress|continue|resume)\b/i.test(status) || /^(in progress|continue|resume)\b/i.test(action)
+    };
+  }).filter((r) => r.number || r.task);
+}
+
+function aleTasks({ html = false } = {}) {
+  return {
+    home: !isAlePage() && !!document.querySelector('#tasks'),
+    rows: aleRows().map(({ go, ...r }) => r),
+    toast: oneLine(document.querySelector('#toast')?.textContent),
+    ...(html ? { html: document.body.outerHTML.slice(0, 400000) } : {})
+  };
+}
+
+function aleOpenTask({ number, task }) {
+  const row = aleRows().find((r) => r.available && (number ? r.number === number : r.task === task));
+  if (!row) return { pressed: false };
+  row.go.scrollIntoView({ block: 'center' });
+  setTimeout(() => row.go.click(), 50);
+  return { pressed: true };
+}
+
+// The prompt that opening a task may put up. It has not been seen, so one that
+// asks something, or has no one clear button to go on, is left open.
+function aleClaimPrompt() {
+  const d = document.querySelector('dialog[open]');
+  if (!d || !isVisible(d) || isAlePage()) return { open: false };
+  if (aleReportChoices(d).some((c) => !c.made)) return { open: true, why: 'the claim prompt asks something only you can answer' };
+  const go = Array.from(d.querySelectorAll('button')).filter((b) => isVisible(b) && !b.disabled
+    && /^(yes|claim|start|open|confirm|continue)\b/i.test(buttonText(b)));
+  if (go.length !== 1) return { open: true, why: 'it was not clear which button of the claim prompt to press' };
+  setTimeout(() => go[0].click(), 50);
+  return { open: true, pressed: buttonText(go[0]) };
 }
 
 /* ---------- registration ---------- */
@@ -1092,7 +1116,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, zip: aleZip, files: aleFiles, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, claim: aleClaim, dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
+  commands: { state: async () => aleState(), image: aleImage, zip: aleZip, files: aleFiles, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, tasks: async (a) => aleTasks(a), open: async (a) => aleOpenTask(a), claimPrompt: async () => aleClaimPrompt(), dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

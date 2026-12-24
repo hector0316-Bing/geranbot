@@ -2057,11 +2057,14 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    may not be saved" on the first confirm. That move is called off, as Cancel
    does, and the review is submitted once more, up to three times in all. Once
    it is in, **Go to dashboard** is pressed.
-7. With **Then claim the next task** ticked too, the run waits (**Next
-   task after**), goes back to the homepage, presses the first **Claim** on the list, and starts again at 1,
-   until no task has one. It can also be started on the homepage. A review left
-   as a draft ends the run. The list had not been seen either: a claim prompt
-   it does not understand is left open, and the page is saved into
+7. With **Then claim the next task** ticked too, the run goes back to the
+   dashboard (**Go to dashboard**, or **← Dashboard** at the top), waits
+   (**Next task after**) and reads the list. A task marked **In progress** is
+   opened first, else the first marked **Open**, and it starts again at 1. One
+   that is submitted, with **View review**, is never opened. A task answered in
+   full but not submitted is left for you. The run ends when none is left, or
+   with a review left as a draft. It can also be started on the dashboard. A
+   prompt it does not understand is left open, and the page is saved into
    `auto_reviews/`. The site checks in 90 minutes after a claim and wants an
    answer within 15, which only you can give.
 

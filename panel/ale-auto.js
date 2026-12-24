@@ -28,8 +28,8 @@
    revised, and so the review stays a draft.
 
    With "Claim the next task" ticked as well, a submitted task is followed by
-   the first one on the homepage with a Claim button, and it starts again at
-   1. A task left as a draft ends the run, so none is claimed on top of it.
+   the next on the dashboard's list that is in progress or open, and it starts
+   again at 1. A task left as a draft ends the run, so none is claimed on top of it.
 
    Nothing is run: no grader, no Python. What only a run could settle is said
    to come from reading.
@@ -762,26 +762,82 @@ function aleaReviewMd(data, review, w) {
 
 /* ---------- one task ---------- */
 
+// Ask until there is an answer, or the time is up: null. A page that is being
+// loaded does not answer, and is asked again.
+async function aleaPoll(ms, ask) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    aleaCheckStop();
+    try {
+      const got = await ask();
+      if (got) return got;
+    } catch { aleaCheckStop(); }
+    await aleaSleep(700);
+  }
+  return null;
+}
+
+async function aleaNoTask(why) {
+  const path = `auto_reviews/${slaFileStamp()}_claim.html`;
+  const page = await aleaCommand('tasks', { html: true }).catch(() => ({}));
+  await aleaWrite(path, page.html || '');
+  throw new Error(`No task was opened: ${why}. The page as it stood is in ${path}.`);
+}
+
+// The dashboard's list, once it has settled. The page of a task that went in is
+// left by its own button.
+async function aleaList() {
+  let left = 0;
+  const there = await aleaPoll(40000, async () => {
+    if ((await aleaCommand('tasks')).home) return true;
+    if (Date.now() - left > 10000) { left = Date.now(); await aleaCommand('dashboard'); }
+    return false;
+  });
+  if (!there) return aleaNoTask('the dashboard with its task list did not come up');
+  await aleaPoll(8000, async () => (await aleaCommand('tasks')).rows.length);
+  await aleaSleep(1500);
+  return (await aleaPoll(10000, () => aleaCommand('tasks'))) || aleaNoTask('the task list could not be read');
+}
+
 // On a task's page there is nothing to do; elsewhere, or after a task was
-// submitted, the next is claimed when that is ticked. False: none to claim.
+// submitted, the next one on the list is opened when that is ticked: one in
+// progress first, then the first that is open. False: none is left.
 async function aleaReach(after) {
   if (!after && (await aleaCommand('state')).ale) return true;
   if (!$('aleAutoNext').checked) throw new Error('This is not an ALE task page. Open a task from the dashboard and press Start again.');
-  aleaLog('Going to the task list, to claim the next task…');
-  let r;
-  try { r = await aleaCommand('claim'); } catch (e) {
-    // The page loaded afresh under the command: ask the new one.
-    aleaCheckStop();
-    if (!/message (port|channel)|receiving end|No response/i.test(e.message)) throw e;
-    await aleaSleep(3000);
-    r = (await aleaCommand('state')).ale ? { claimed: true } : await aleaCommand('claim');
+  const skip = aleRun.skip;
+  aleaLog('Looking for the next task on the dashboard…');
+  for (;;) {
+    const { rows } = await aleaList();
+    const free = rows.filter((r) => r.available && !skip.includes(r.number || r.task));
+    const next = free.find((r) => r.started) || free[0];
+    if (!next) {
+      aleaLog(`No open task among the ${rows.length} on the list.`);
+      return false;
+    }
+    const name = `${next.number ? `#${next.number} ` : ''}${next.task || ''}`.trim();
+    skip.push(next.number || next.task); // each is opened once in a run
+    aleaLog(`Opening ${name} (${next.status || next.action})…`);
+    await aleaCommand('open', next).catch(() => aleaCheckStop()); // the page may go before it answers
+    let asks = null;
+    const s = await aleaPoll(40000, async () => {
+      const now = await aleaCommand('state');
+      if (now.ale) return now;
+      const p = await aleaCommand('claimPrompt');
+      if (p.why) { asks = p.why; return p; }
+      if (p.pressed) await aleaSleep(2000);
+      return null;
+    });
+    if (asks) return aleaNoTask(asks);
+    if (!s) {
+      const { toast } = await aleaCommand('tasks').catch(() => ({}));
+      aleaLog(`${name} did not open${toast ? ` (the page says: ${toast})` : ''}. Trying the next one.`);
+      continue;
+    }
+    if (next.number && s.number && s.number !== next.number) return aleaNoTask(`the page opened #${s.number} instead of ${name}`);
+    await aleaSleep(1500); // its issues and saved answers are drawn
+    if (!(await aleaCommand('state')).allDone) return true;
+    aleaLog(`${name} is answered already but not submitted. It is left for you, and the next one looked for.`);
   }
-  aleaCheckStop();
-  if (r.claimed) { aleaLog(`Claimed ${r.task || 'the next task'}.`); return true; }
-  if (r.none) return false;
-  const path = `auto_reviews/${slaFileStamp()}_claim.html`;
-  await aleaWrite(path, r.html || '');
-  throw new Error(`No task was claimed: ${r.why}. The page as it stood is in ${path}.`);
 }
 
 /* ---------- the run, and the wait before the fill ---------- */
@@ -837,7 +893,7 @@ async function aleaSubmit(args) {
   if (r.stayed) aleaLog('The page was about to leave with something unsaved. It was kept there, and the review submitted again.');
   if (r.submitted) {
     const d = await aleaCommand('dashboard').catch(() => null);
-    if (d?.pressed) aleaLog('Pressed "Go to dashboard".');
+    if (d?.pressed) aleaLog('Went back to the dashboard.');
   }
   return r;
 }
@@ -934,7 +990,7 @@ async function aleaTask(cfg, docs) {
   if (!submit?.submitted) todo.unshift(`At the final check choose ${review.recommendation.choice}, and under "Why this recommendation?": ${written.final_reason} Sharing with the authors: ${review.recommendation.share ? 'yes' : 'no'}, ${review.recommendation.share_reason}`);
   await keep({ written, answers, todo, fill: { filled: result.filled, requested: result.requested, missed: result.missed }, submit });
   for (const t of todo) aleaLog(`For you: ${t}`);
-  return { task: data.task, todo, missed: result.missed.length, submit };
+  return { task: data.task, number: c.number, todo, missed: result.missed.length, submit };
 }
 
 /* ---------- its controls ---------- */
@@ -955,7 +1011,7 @@ async function aleaStart() {
     return setStatus('The workspace folder needs leave to be written to.', 'err');
   }
   const run = aleRun = {
-    tabId: sessionTabId, abort: new AbortController(), log: [], wait: null, ticks: 0, asking: false, asked: null, onPage: false, page: null,
+    tabId: sessionTabId, abort: new AbortController(), log: [], skip: [], wait: null, ticks: 0, asking: false, asked: null, onPage: false, page: null,
     step: { text: 'Starting…', since: Date.now() }
   };
   aleaSetRunning(true);
@@ -969,15 +1025,15 @@ async function aleaStart() {
     let sent = 0;
     while (await aleaReach(!!r)) {
       r = await aleaTask(cfg, docs);
-      if (r.submit?.submitted) sent++;
+      if (r.submit?.submitted) { sent++; run.skip.push(r.number || r.task); }
       if (!r.submit?.submitted || !$('aleAutoNext').checked) break;
       const [lo, hi] = ($('aleAutoNextAfter').value || '20-60').split('-').map(Number);
       const ms = Math.round((lo + Math.random() * (hi - lo)) * 1000);
-      aleaLog(`${r.task} submitted (${sent} in this run). Waiting ${tbaFor(ms)} before claiming the next task…`);
+      aleaLog(`${r.task} submitted (${sent} in this run). Waiting ${tbaFor(ms)} before opening the next task…`);
       await aleaSleep(ms);
     }
-    if (!r) throw new Error('No task with a Claim button is on the list.');
-    if (r.submit?.submitted && $('aleAutoNext').checked) aleaLog(`No more tasks to claim; ${sent} submitted in this run.`);
+    if (!r) throw new Error('No open task is on the list.');
+    if (r.submit?.submitted && $('aleAutoNext').checked) aleaLog(`No more open tasks; ${sent} submitted in this run.`);
     const n = r.todo.length;
     ending = [r.missed || (r.submit && !r.submit.submitted) ? 'err' : 'ok',
       `${r.task} reviewed and ${r.submit?.submitted ? 'submitted' : 'left as a draft'}.${n ? ` ${n} thing${n === 1 ? '' : 's'} to look at, in the log.` : ''}`];
