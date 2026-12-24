@@ -227,6 +227,21 @@ function aleaBase64(bytes) {
   return btoa(bin);
 }
 
+// The zip's bytes given to the files caught from it, with each image as the
+// review model takes it.
+function aleaTakeBytes(files, zip) {
+  for (const [i, { entry }] of zip.files.entries()) {
+    if (!entry) continue;
+    const file = files[i];
+    file.size = entry.size;
+    file.bytes = entry.bytes;
+    const type = file.text === null && entry.bytes ? aleaImageType(entry.bytes) : null;
+    if (!type) continue;
+    if (entry.size <= ALEA_IMAGE_BYTES) file.image = { type, base64: aleaBase64(entry.bytes) };
+    else file.note = `an image too large to be shown to you (${entry.size} bytes)`;
+  }
+}
+
 async function aleaCatch() {
   const run = aleRun;
   const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'ale', includeContents: true, files: 'zip' } }, run.tabId);
@@ -237,16 +252,7 @@ async function aleaCatch() {
   data.caughtAt = stamp();
   const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, extra: f.extra, image: null }));
   if (zip) {
-    for (const [i, { entry }] of zip.files.entries()) {
-      if (!entry) continue;
-      const file = files[i];
-      file.size = entry.size;
-      file.bytes = entry.bytes;
-      const type = file.text === null && entry.bytes ? aleaImageType(entry.bytes) : null;
-      if (!type) continue;
-      if (entry.size <= ALEA_IMAGE_BYTES) file.image = { type, base64: aleaBase64(entry.bytes) };
-      else file.note = `an image too large to be shown to you (${entry.size} bytes)`;
-    }
+    aleaTakeBytes(files, zip);
     return { data, files, zip: zip.bytes };
   }
   const images = data.content.files.filter((f) => f.image);
@@ -284,7 +290,7 @@ async function aleaSaveFiles(name, files, zip) {
     const path = `${dir}/${f.path.split('/').filter((p) => p && p !== '.' && p !== '..').map(tbaSafe).join('/')}`;
     const there = await aleaReadText(path);
     if (there === null) { await aleaWrite(path, f.bytes || f.text); written++; } else if (f.text !== null
-      && there.replace(/\r\n?/g, '\n').trimEnd() !== f.text.trimEnd()) differ.push(f.path);
+      && there.replace(/\r\n?/g, '\n').trimEnd() !== f.text.replace(/\r\n?/g, '\n').trimEnd()) differ.push(f.path);
   }
   aleaLog(`Saved ${written} file${written === 1 ? '' : 's'} into ${dir}/${written < files.length ? '; the rest were there already or could not be read' : ''}.`);
   if (differ.length) aleaLog(`Not the same as the copy already in ${dir}/, which was left alone (the review reads the page's): ${differ.join(', ')}.`);

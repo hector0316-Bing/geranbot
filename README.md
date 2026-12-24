@@ -2110,8 +2110,12 @@ and [panel/ale-blind.js](panel/ale-blind.js).
 
 **Catch task** reads the question and what to check, the saved runs, the
 guidance, the answers so far and, with **Include each task file's contents**
-ticked (the default), every file, opened in the picker in turn. A file that
-shows the same text as another is named as such.
+ticked (the default), every file, from the page's **Download review files
+(.zip)**, read in the panel as for ALE_final_review: nothing lands in Downloads,
+a listed file the zip lacks is read in the picker, and one only the zip has is
+marked. On a page without that button, or if the download fails (the status line
+says why), every file is opened in the picker in turn. A file that shows the
+same text as another is named as such.
 
 ```json
 "answers": {
@@ -2152,7 +2156,8 @@ run. The key and the `TB_` settings are shared with the other auto reviews. Its
 code is in [panel/ale-blind-auto.js](panel/ale-blind-auto.js).
 
 1. The page is caught. The question goes into `task/<number>_<task>/task.md` and
-   the files into its `assets/`; a file already there is left alone.
+   the files into its `assets/`; a file already there is left alone. The zip is
+   kept beside it as `task/<number>_<task>.zip`.
 2. The review model reads the files and hands over a decision, a severity and
    facts, and a decision with its grounds for each proposal, judged on its own
    against the instructions. Nothing is run, and the text says what comes from reading.
@@ -2182,9 +2187,10 @@ code is in [panel/ale-blind-auto.js](panel/ale-blind-auto.js).
    a draft, or at one whose form does not open; that page is then saved in
    `auto_reviews/` as `…_claim.html`.
 
-Only submitted rows of the list have been seen, so what an open row says, and
-how a task is claimed, are guesses: a single Claim, Start or Begin button is
-pressed once, and a prompt that is not clear is left open.
+On the list an open task says **Open** and **View**, a finished one **Submitted**
+and **Read**. How a task is claimed once it is viewed has not been seen: a single
+Claim, Start or Begin button is pressed once, then the prompt that may follow,
+and one that is not clear is left open.
 
 **Return to pool** is never pressed. "Still working on this question?" is yours to answer
 too: it is looked for every 15 s, and the panel beeps.

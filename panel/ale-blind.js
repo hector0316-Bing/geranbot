@@ -4,7 +4,25 @@
    and what to check, then the list of files, the saved runs, the answers so
    far, How to investigate, and each file's contents.
 
-   Needs panel/core.js, and panel/tbscience.js for tbsField. */
+   The files come from the page's "Download review files (.zip)" where it has
+   one, else from its picker.
+
+   Needs panel/core.js, panel/tbscience.js for tbsField, and panel/ale.js for
+   aleAddFiles. */
+
+// The zip's contents put into a catch that only listed the files. A file that
+// is word for word an earlier one is named as such, as the picker's reading does.
+async function albAddFiles(data, meta, tabId, signal) {
+  const zip = await aleAddFiles(data, meta, tabId, signal);
+  if (zip) {
+    const { files } = data.content;
+    for (const [i, f] of files.entries()) {
+      const twin = f.text?.trim() && files.slice(0, i).find((x) => x.text === f.text);
+      if (twin) f.sameAs = twin.path;
+    }
+  }
+  return zip;
+}
 
 function renderAlb(c, answers = {}) {
   const out = [];
@@ -12,7 +30,7 @@ function renderAlb(c, answers = {}) {
   const files = c.files || [];
   out.push([c.task || '(no task name)', c.line, c.about, c.url ? `Page: ${c.url}` : ''].filter(Boolean).join('\n') + '\n');
   part(`Question: ${c.question || '(none found)'}`, c.brief || '(no text)');
-  part(`Task files (${files.length})`, files.map((f) => `  ${f.path}${f.image ? ' — image' : f.sameAs ? ` — word for word the same as ${f.sameAs}`
+  part(`Task files (${files.length})`, files.map((f) => `  ${f.path}${f.image ? ' — image' : f.extra ? ' — in the zip only' : f.sameAs ? ` — word for word the same as ${f.sameAs}`
     : f.note ? ` — ${f.note}` : ''}`).join('\n'));
   for (const s of c.sections || []) part(s.title || 'More', s.text);
   if (c.proposals?.length) {
@@ -68,14 +86,17 @@ Anything left out or null is left alone on the page.`,
   answers: (data) => data.answers || null,
   toInputText: (data) => answersJson(data.answers),
 
-  catchOptions: () => ({ includeContents: $('albFiles').checked }),
+  catchOptions: () => ({ includeContents: $('albFiles').checked, files: 'zip' }),
+  finishCatch: (data, meta, tabId) => albAddFiles(data, meta, tabId),
   catchStatus(data, meta) {
     const files = meta.withContents
-      ? `${meta.read} of ${meta.files} task files read${meta.images ? `, ${meta.images} images listed` : ''}`
+      ? `${meta.read} of ${meta.files} task files read${meta.zip ? ' from the zip' : ' one by one'}${meta.images ? `, ${meta.images} images listed` : ''}`
       : `${meta.files} task files listed`;
     const same = data.content.files.filter((f) => f.sameAs).map((f) => `\n${f.path} shows the same text as ${f.sameAs}.`).join('');
+    const absent = data.content.files.filter((f) => f.note).map((f) => `\n${f.path}: ${f.note}.`).join('');
+    const failed = meta.zipFailed ? `\nThe zip could not be read, so the picker was used: ${meta.zipFailed}` : '';
     const proposals = meta.proposals ? `, ${meta.proposals} proposal${meta.proposals === 1 ? '' : 's'}` : '';
-    return { msg: `Caught ${data.task || 'the task'}: ${files}${proposals}.${same}`, kind: data.content.question ? 'ok' : '' };
+    return { msg: `Caught ${data.task || 'the task'}: ${files}${proposals}.${failed}${same}${absent}`, kind: data.content.question && !failed && !absent ? 'ok' : '' };
   },
 
   applyStatus(r) {

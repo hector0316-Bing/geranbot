@@ -330,7 +330,12 @@ async function aleBase64(url) {
 async function aleZip({ press = false } = {}) {
   document.querySelector('#materials').open = true;
   await aleShowTab('Files');
-  const b = await until(() => { const x = aleZipButton(); return x && !x.disabled ? x : null; }, { timeout: 5000 });
+  return aleZipFrom(aleZipButton, press);
+}
+
+// The same for ALE_blind_review, whose button is elsewhere on the page.
+async function aleZipFrom(find, press) {
+  const b = await until(() => { const x = find(); return x && !x.disabled ? x : null; }, { timeout: 5000 });
   if (!b) throw new Error('The "Download review files" button cannot be pressed.');
   if (press) { b.click(); return { pressed: true }; }
   const link = b.closest('a[href]');

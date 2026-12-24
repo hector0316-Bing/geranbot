@@ -4,7 +4,9 @@
    tab:
 
    1. the page is caught with every task file and image, and saved into
-      task/<number and name>/ - a file already there is left alone;
+      task/<number and name>/ - a file already there is left alone. The files
+      come from the page's zip, kept beside that folder, or from its picker
+      where there is no zip or it fails;
    2. the review model reads the files through tools and answers the question,
       handing over a decision, a severity and facts - no prose;
    3. a Sonnet writes the two boxes from those facts alone. The text must pass
@@ -184,9 +186,18 @@ async function albaOnPage(fn) {
 }
 
 async function albaCatch() {
-  const data = (await send({ type: 'EXTRACT', options: { project: 'aleblind', includeContents: true } }, albRun.tabId)).data;
+  const run = albRun;
+  const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'aleblind', includeContents: true, files: 'zip' } }, run.tabId);
+  if (meta.zip) albaLog('Downloading the review files…');
+  const zip = await albAddFiles(data, meta, run.tabId, run.abort.signal);
+  albaCheckStop();
+  if (meta.zipFailed) albaLog(`The zip could not be read, so the files were opened one by one: ${meta.zipFailed}`);
   data.caughtAt = stamp();
-  const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, sameAs: f.sameAs, image: null }));
+  const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, sameAs: f.sameAs, extra: f.extra, image: null }));
+  if (zip) {
+    aleaTakeBytes(files, zip);
+    return { data, files, zip: zip.bytes };
+  }
   for (const f of data.content.files.filter((x) => x.image)) {
     albaCheckStop();
     const file = files.find((x) => x.path === f.path);
@@ -198,13 +209,21 @@ async function albaCatch() {
       else file.note = `an image that cannot be shown to you (${got.type}, ${got.size} bytes)`;
     } catch (e) { file.note = e.message; albaLog(`${f.path}: ${e.message}`); }
   }
-  return { data, files };
+  return { data, files, zip: null };
 }
 
 // task/<name>/, laid out as the workspace's own task/ is. CLAUDE.md wants the
 // files there left unedited, so one already there is never written over.
-async function albaSaveFiles(dir, data, files) {
+async function albaSaveFiles(dir, data, files, zip) {
   const c = data.content;
+  if (zip) {
+    const parts = `${dir}.zip`.split('/');
+    const name = parts.pop();
+    let there = null;
+    try { there = await (await (await albaDir(parts, false)).getFileHandle(name)).getFile(); } catch { /* not there yet */ }
+    if (!there) { await albaWrite(`${dir}.zip`, zip); albaLog(`Saved ${dir}.zip (${Math.ceil(zip.length / 1024)} KB).`); }
+    else if (there.size !== zip.length) albaLog(`${dir}.zip is there already with another size, and was left alone. The review reads the one just downloaded.`);
+  }
   const all = [
     { path: 'task.md', text: `# ${c.task}\n\n${[c.line, c.about].filter(Boolean).join(' · ')}\n\n## ${c.question || 'Question'}\n\n${c.brief}\n${
       c.sections.map((s) => `\n## ${s.title}\n\n${s.text}\n`).join('')}${
@@ -218,7 +237,7 @@ async function albaSaveFiles(dir, data, files) {
     albaCheckStop();
     const there = await albaReadText(`${dir}/${f.path}`);
     if (there === null) { await albaWrite(`${dir}/${f.path}`, f.bytes || f.text); written++; } else if (f.text !== null
-      && there.replace(/\r\n?/g, '\n').trimEnd() !== f.text.trimEnd()) differ.push(f.path);
+      && there.replace(/\r\n?/g, '\n').trimEnd() !== f.text.replace(/\r\n?/g, '\n').trimEnd()) differ.push(f.path);
   }
   albaLog(`Saved ${written} file${written === 1 ? '' : 's'} into ${dir}/${written < all.length ? '; the rest were there already' : ''}.`);
   if (differ.length) albaLog(`Not the same as the copy already in ${dir}/, which was left alone (the review reads the page's): ${differ.join(', ')}.`);
@@ -344,7 +363,7 @@ async function albaAnalyse(cfg, docs, data, files, usage) {
       cache_control: { type: 'ephemeral', ttl: '1h' }
     }
   ];
-  const about = (f) => `${f.path}${f.image ? '  (image)' : f.text === null ? '  (contents not shown)' : ''}${f.sameAs ? `  (the page shows the same text as for ${f.sameAs})` : ''}`;
+  const about = (f) => `${f.path}${f.image ? '  (image)' : f.text === null ? '  (contents not shown)' : ''}${f.extra ? '  (in the zip only, not listed on the page)' : ''}${f.sameAs ? `  (the page shows the same text as for ${f.sameAs})` : ''}`;
   const messages = [{
     role: 'user',
     // Without the answers already on the form: the review is its own.
@@ -671,16 +690,18 @@ async function albaReach(after) {
     albaLog(`Opening ${name} (${row.status || row.action})…`);
     await albaCommand('open', { number: row.number }).catch(() => albaCheckStop()); // the page may go before it answers
     let asks = null;
-    let claimed = false;
+    let button = true;
+    let prompted = false;
     const s = await albaPoll(40000, async () => {
       const now = await albaCommand('state');
       if (now.canFill) return now;
-      if (claimed) return null; // pressed once: the page is given its time
-      const p = await albaCommand('claim');
+      if (prompted) return null; // each is pressed once: the page is given its time
+      const p = await albaCommand('claim', { button });
       if (p.why) { asks = p.why; return p; }
       if (p.pressed) {
-        claimed = true;
-        albaLog(`Pressed "${p.pressed}" to claim it.`);
+        if (p.prompt) prompted = true;
+        button = false;
+        albaLog(`Pressed "${p.pressed}"${p.prompt ? ' on the prompt' : ''} to claim it.`);
       }
       return null;
     });
@@ -708,19 +729,19 @@ async function albaTask(cfg, docs) {
   await albaCommand('hold', { on: true }); // Chrome is not to freeze the page meanwhile
   await albaClear();
 
-  albaLog(`Catching ${s.task}, file by file…`);
-  const { data, files } = await albaOnPage(albaCatch);
+  albaLog(`Catching ${s.task}…`);
+  const { data, files, zip } = await albaOnPage(albaCatch);
   if (mine()) { showResult(data); editor.value = ''; save(); } else await saveCaughtFor(run.tabId, data);
   const c = data.content;
   const unread = files.filter((f) => f.text === null && !f.image);
-  albaLog(`Caught ${files.length} files.${unread.length ? ` Not readable: ${unread.map((f) => f.path).join(', ')}.` : ''}`);
+  albaLog(`Caught ${files.length} files${zip ? ' from the zip' : ''}.${unread.length ? ` Not readable: ${unread.map((f) => f.path).join(', ')}.` : ''}`);
   for (const f of files) if (f.sameAs) albaLog(`${f.path} shows the same text as ${f.sameAs}. The review is told so.`);
   if (!c.question) throw new Error('The question could not be read off the page.');
   if (!files.some((f) => f.text)) throw new Error('No task file could be read off the page, so there is nothing to check the question against.');
 
   const usage = { calls: 0, fresh: 0, written: 0, cached: 0, out: 0 };
   const name = tbaSafe(`${c.number ? `${c.number}_` : ''}${data.task}`);
-  await albaSaveFiles(`task/${name}`, data, files);
+  await albaSaveFiles(`task/${name}`, data, files, zip);
   const record = `auto_reviews/${slaFileStamp()}_${name}.json`;
   albaLog(`Reviewing with ${cfg.TB_REVIEW_MODEL}…`);
   const review = await albaAnalyse(cfg, docs, data, files, usage);

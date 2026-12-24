@@ -19,7 +19,8 @@
    only the reviewer can.
 
    Needs core.js, and ale.js for aleText, aleCode, aleOption, aleDialog,
-   aleReportChoices, aleDashboard, aleBare, aleClaimPrompt and aleHold. */
+   aleReportChoices, aleDashboard, aleBare, aleClaimPrompt, aleBase64, aleZipFrom and
+   aleHold. */
 
 const ALB_DECISIONS = ['Issue', 'No issue', 'Unsure'];
 const ALB_SEVERITIES = ['High', 'Medium', 'Low'];
@@ -49,6 +50,14 @@ function albFiles() {
     return { ref: o.value, path: oneLine(button?.title) || oneLine(o.textContent) };
   });
 }
+
+// "Download review files (.zip)", over the picker: every file at once. Older
+// pages have no such button.
+const albZipButton = () => {
+  const card = albPicker()?.closest('.card');
+  return Array.from(card?.querySelectorAll('[data-review-zip] button, [data-review-zip] a, button, a[href]') || [])
+    .find((b) => /\bdownload\b/i.test(buttonText(b)) && /\bzip\b/i.test(buttonText(b))) || null;
+};
 
 function albLoading() {
   const view = albView();
@@ -112,8 +121,7 @@ async function albWithView(fn) {
   }
 }
 
-async function albReadFiles() {
-  const list = albFiles();
+async function albReadFiles(list = albFiles()) {
   const files = [];
   await albWithView(async (shown) => {
     for (const [i, f] of list.entries()) {
@@ -134,6 +142,14 @@ async function albReadFiles() {
     }
   });
   return files;
+}
+
+// Files the zip left out, read off the picker.
+async function albFilesAt({ paths }) {
+  if (busy) throw new Error('Already working. Press Stop first.');
+  busy = true;
+  cancelled = false;
+  try { return await albReadFiles(albFiles().filter((f) => paths.includes(f.path))); } finally { busy = false; progress = null; }
 }
 
 // One image of the task, as base64, for the review model to look at.
@@ -214,7 +230,8 @@ function albState() {
   const lacks = on ? albLacks(answers) : [];
   return {
     aleblind: on, url: location.href, ...(on ? albHead() : { task: null }), answers,
-    canFill: !!albCtl('decision') && !albCtl('decision').disabled && !albCtl('reason')?.disabled && !albCtl('reason')?.readOnly,
+    // A form shown before the task is claimed is not there to be filled.
+    canFill: !albClaimButtons().some((b) => /^claim/i.test(aleBare(b))) && !!albCtl('decision') && !albCtl('decision').disabled && !albCtl('reason')?.disabled && !albCtl('reason')?.readOnly,
     // Work of the reviewer's that a review must not write over, and a form
     // that is ready to go in: the two differ once there are proposals.
     answered: !!(answers.decision && answers.reason) || !!answers.proposals?.some((p) => p.decision && p.reason),
@@ -227,7 +244,9 @@ async function readAlb(options = {}) {
   if (!isAlbPage()) throw new Error('No question or assessment form on this page. Open an ALE investigation first (this may be the dashboard).');
   const withContents = options.includeContents !== false;
   let files = albFiles().map((f) => ({ path: f.path }));
-  if (withContents) {
+  // With the zip the panel downloads the files; they are only listed here.
+  const zip = withContents && options.files === 'zip' && files.length > 0 && !!albZipButton();
+  if (withContents && !zip) {
     if (busy) throw new Error('Already working. Press Stop first.');
     busy = true;
     cancelled = false;
@@ -270,7 +289,7 @@ async function readAlb(options = {}) {
     data: { project: 'aleblind', uid: head.number ? `#${head.number}` : head.task, task: head.task, content, answers: albAnswers() },
     meta: {
       project: 'aleblind', files: files.length, read: files.filter((f) => typeof f.text === 'string').length,
-      images: files.filter((f) => f.image).length, withContents, proposals: proposals.length
+      images: files.filter((f) => f.image).length, withContents, zip, proposals: proposals.length
     }
   };
 }
@@ -505,9 +524,10 @@ async function albSubmit() {
 /* ---------- the task list ----------
    The dashboard's table of investigations has no id: a row is known by its
    link to /investigate/<number>. Its columns are Task, Domain, Status and
-   Investigation. Only rows saying "Submitted", with a "Read" link, have been
-   seen, so any other is taken as open unless its words say it is finished or
-   someone else's. Opening one loads a new page, which ends any command still
+   Investigation. A finished row says "Submitted" and "Read", one that can be
+   taken "Open" and "View". What one in progress says has not been seen, so any
+   other is taken as open unless its words say it is finished or someone
+   else's. Opening one loads a new page, which ends any command still
    running, so each command here does one short step. */
 
 const ALB_CLOSED = /\b(submitted|completed?|done|closed|locked|expired|unavailable|under review|approved|rejected|(claimed|taken|assigned|in progress) (by|to|with) (?!(you|me)\b))/i;
@@ -528,7 +548,8 @@ function albRows() {
       task: oneLine(title?.textContent) || null,
       status,
       action,
-      available: go.getAttribute('aria-disabled') !== 'true' && !/^(read|view)\b/i.test(action) && !ALB_CLOSED.test(status),
+      available: go.getAttribute('aria-disabled') !== 'true' && !/^read\b/i.test(action) && !ALB_CLOSED.test(status)
+        && (!!status || !/^view\b/i.test(action)),
       started: /^(in progress|draft|continue|resume|claimed)\b/i.test(status) || /^(continue|resume)\b/i.test(action)
     };
   }).filter((r) => r?.number);
@@ -556,16 +577,21 @@ function albOpenTask({ number }) {
 // What may stand between a task and its form: a prompt, or a button on the
 // task's page that claims it. Neither has been seen, so only one that is clear
 // is pressed. "Are you still there?" is never answered here.
-function albClaim() {
+const albClaimButtons = () => (!/\/investigate\/\d+/.test(location.pathname) ? []
+  : Array.from(document.querySelectorAll('#page button, #page a[href], #page [role="button"]'))
+    .filter((b) => isVisible(b) && !b.disabled && /^(claim(?!ed)|start|begin)\b(?!.*\b(another|next|new|more)\b)/i.test(aleBare(b))));
+
+// `button` is false once the page's button was pressed: from then on only the
+// prompt that may follow it is looked at.
+function albClaim({ button = true } = {}) {
   const d = document.querySelector('dialog[open], [role="alertdialog"]:not([hidden])');
   if (d && isVisible(d)) {
     if (d.id === 'inv-check' || ALE_THERE.test(aleText(d))) return { why: 'the page is checking that you are there' };
     const p = aleClaimPrompt();
-    return p.open ? p : { why: 'the page is asking something' };
+    return p.open ? { ...p, prompt: true } : { why: 'the page is asking something' };
   }
-  if (!/\/investigate\/\d+/.test(location.pathname) || albState().canFill) return {};
-  const go = Array.from(document.querySelectorAll('#page button, #page a[href], #page [role="button"]'))
-    .filter((b) => isVisible(b) && !b.disabled && /^(claim(?!ed)|start|begin)\b/i.test(aleBare(b)));
+  if (!button || albState().canFill) return {};
+  const go = albClaimButtons();
   if (go.length > 1) return { why: 'it was not clear which button claims the task' };
   if (!go.length) return {};
   setTimeout(() => go[0].click(), 50);
@@ -588,7 +614,7 @@ PAGE_PROJECTS.aleblind = {
   detect: () => (isAlbPage() ? 'its question and assessment form' : null),
   read: readAlb,
   apply: applyAlb,
-  commands: { state: async () => albState(), image: albImage, submit: albSubmit, tasks: async (a) => albTasks(a), open: async (a) => albOpenTask(a), claim: async () => albClaim(), dashboard: async () => albGoDashboard(), dialog: aleDialog, hold: async (a) => aleHold(a) },
+  commands: { state: async () => albState(), image: albImage, zip: async ({ press = false } = {}) => aleZipFrom(albZipButton, press), files: albFilesAt, bytes: ({ url }) => aleBase64(url), submit: albSubmit, tasks: async (a) => albTasks(a), open: async (a) => albOpenTask(a), claim: async (a) => albClaim(a), dashboard: async () => albGoDashboard(), dialog: aleDialog, hold: async (a) => aleHold(a) },
   ping: () => {
     const s = albState();
     return { aleblind: s.aleblind ? { task: s.task, number: s.number, answered: s.complete } : null };

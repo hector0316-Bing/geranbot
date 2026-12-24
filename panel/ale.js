@@ -10,7 +10,8 @@
    Needs panel/core.js, and panel/tbscience.js for tbsField and tbsIndent; for
    the zip, panel/unzip.js and panel/suitelife-auto.js, which load later. */
 
-/* ---------- the task files, from the zip ---------- */
+/* ---------- the task files, from the zip ----------
+   Shared with ALE_blind_review: `project` is whose page is asked. */
 
 // A page that builds the zip itself may let go of it the moment its download
 // starts, before it can be read. Until `on` is false it is held on to.
@@ -34,8 +35,8 @@ async function aleKeepBlobs(tabId, on) {
   });
 }
 
-async function aleDownload(tabId, signal) {
-  const ask = async (name, args = {}) => (await send({ type: 'COMMAND', name, args, options: { project: 'ale' } }, tabId)).result;
+async function aleDownload(project, tabId, signal) {
+  const ask = async (name, args = {}) => (await send({ type: 'COMMAND', name, args, options: { project } }, tabId)).result;
   const got = await ask('zip');
   if (got.base64) return slaFromBase64(got.base64);
   const { origin } = new URL((await ask('state')).url);
@@ -79,7 +80,7 @@ async function aleReadOmitted(data, files, tabId) {
   if (!paths.length) return;
   let got = [];
   try {
-    got = (await send({ type: 'COMMAND', name: 'files', args: { paths }, options: { project: 'ale' } }, tabId)).result || [];
+    got = (await send({ type: 'COMMAND', name: 'files', args: { paths }, options: { project: data.project } }, tabId)).result || [];
   } catch { /* they stay listed as not in the zip */ }
   for (const g of got) {
     const f = data.content.files.find((x) => x.path === g.path);
@@ -95,7 +96,7 @@ const ALE_IMAGE = /\.(png|jpe?g|gif|webp|bmp|tiff?|svg)$/i;
 async function aleAddFiles(data, meta, tabId, signal) {
   if (!meta.zip) return null;
   try {
-    const bytes = await aleDownload(tabId, signal);
+    const bytes = await aleDownload(data.project, tabId, signal);
     const entries = await unzip(bytes);
     const files = aleMatchFiles(data.content.files.map((f) => f.path), entries);
     if (!files) throw new Error('the zip holds none of the files the page lists');
@@ -115,7 +116,7 @@ async function aleAddFiles(data, meta, tabId, signal) {
     return { bytes, files };
   } catch (e) {
     if (e.message === 'Stopped.' || signal?.aborted) throw new Error('Stopped.');
-    const again = await send({ type: 'EXTRACT', options: { project: 'ale', includeContents: true } }, tabId);
+    const again = await send({ type: 'EXTRACT', options: { project: data.project, includeContents: true } }, tabId);
     Object.assign(data, again.data);
     Object.assign(meta, again.meta, { zipFailed: e.message });
     return null;
