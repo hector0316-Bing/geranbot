@@ -2129,6 +2129,22 @@ whose label follows the decision: the smallest change, further notes, or what
 else would help you decide. Each answer is read back, and **Save draft** is
 pressed at the end.
 
+A High also needs `"evidence_type"` (Run, Test or Plausible), `"example"`
+(Where can we check it?) and `"impact"` (How would the score change?), which
+the page shows only then.
+
+Some pages put **Issues and proposed fixes** before the question: hypothetical
+issues, each with a fix to accept, reject or leave unsure, and a reason of 12 to
+2000 characters. They are caught with the source they quote, and go in first:
+
+```json
+"proposals": [
+  { "n": 1, "decision": "Accept", "reason": "instruction.md line 13 asks for a unique grain_id. …" }
+]
+```
+
+A page without proposals is answered as before.
+
 ### Auto review
 
 For the task open in the tab. **Workspace folder…** is the folder holding `CLAUDE.md` and `guideline.md`, both read at the start of each
@@ -2138,7 +2154,8 @@ code is in [panel/ale-blind-auto.js](panel/ale-blind-auto.js).
 1. The page is caught. The question goes into `task/<number>_<task>/task.md` and
    the files into its `assets/`; a file already there is left alone.
 2. The review model reads the files and hands over a decision, a severity and
-   facts. Nothing is run, and the text says what comes from reading.
+   facts, and a decision with its grounds for each proposal, judged on its own
+   against the instructions. Nothing is run, and the text says what comes from reading.
 3. A Sonnet writes the text. It must pass the workspace's voice gate (no dash,
    colon or semicolon, no sentence over 20 words) and name a file or a run. The
    review model then compares it with the facts. What fails goes back, up to

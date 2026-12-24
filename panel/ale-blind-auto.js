@@ -31,6 +31,7 @@
    (its beep, image reading, sentence count and paragraphs). */
 
 const ALBA_DECISIONS = ['Issue', 'No issue', 'Unsure'];
+const ALBA_VERDICTS = ['Accept', 'Reject', 'Unsure'];
 const ALBA_DRAFTS = 5; // the writer's draft and four corrections
 
 let albRun = null;     // { tabId, abort, log } while it runs
@@ -206,7 +207,9 @@ async function albaSaveFiles(dir, data, files) {
   const c = data.content;
   const all = [
     { path: 'task.md', text: `# ${c.task}\n\n${[c.line, c.about].filter(Boolean).join(' · ')}\n\n## ${c.question || 'Question'}\n\n${c.brief}\n${
-      c.sections.map((s) => `\n## ${s.title}\n\n${s.text}\n`).join('')}` },
+      c.sections.map((s) => `\n## ${s.title}\n\n${s.text}\n`).join('')}${
+      c.proposals.length ? `\n## Issues and proposed fixes\n\n${c.proposalsGuide || ''}\n` : ''}${
+      c.proposals.map((p) => `\n### Proposal ${p.n}\n\n- Issue: ${p.issue}\n- Proposed fix: ${p.fix}\n- Source: ${p.source}\n`).join('')}` },
     ...files.map((f) => ({ ...f, path: `assets/${f.path.split('/').filter((p) => p && p !== '.' && p !== '..').map(tbaSafe).join('/')}` }))
   ].filter((f) => f.text !== null || f.bytes);
   let written = 0;
@@ -234,11 +237,14 @@ The documents below are the reviewer's own workspace: their standing instruction
 - Answer the question asked first, within the scope the page sets. A second problem goes in second_problem, unless it changes the decision.
 - Decide by CLAUDE.md's definitions. Choose Unsure when the answer depends on something not supplied, and name it.
 - The text is written afterwards from the facts you hand over, so give exact files, functions, lines and values, and a concrete case with the score it gets and the score it should get. Paraphrase the code.
+- Some pages also list proposals, each an issue and a proposed fix, to be accepted, rejected or left unsure. CLAUDE.md may not cover them: the page's own words above them are the rule, and they are separate from the original question. Judge each on its own against the current instructions, reading the source it points to in the file itself, with the lines around it. The example is hypothetical, so do not ask whether the grader or a run shows it. Accept only if the issue and the fix both hold up. Reject if the example is already valid, or the fix changes or adds to the requirement. Unsure if what would settle it is missing.
+- Where the page asks for it, High needs three things more, handed over in high: the kind of evidence, where to check it, and how the score would change. "Run" is something a saved run shows. "Test" is a reproduced test, which only the page or its files can report, since nothing is run here. Anything else is "Plausible". Do not guess a number: if untested, describe the expected impact.
+- The page's form may ask for more than CLAUDE.md's Output form lists. finish_review asks for everything this page needs, so fill in all of it.
 - Nobody can answer questions. Put what the user should look at before submitting in please_check.
 
 Check everything, then call finish_review once.`;
 
-function albaTools() {
+function albaTools(c) {
   const str = (description) => ({ type: 'string', description });
   const orNull = (description) => ({ type: ['string', 'null'], description });
   return [
@@ -269,22 +275,60 @@ function albaTools() {
           example: orNull('A concrete case traced by hand: the submission, the score it gets and the score it should get. Null if none applies.'),
           last_box: str('Facts for the form\'s last box. Issue: the smallest change that would address it, and where. Unsure: what exactly is missing and would settle it. No issue: further notes worth giving, or an empty string.'),
           second_problem: orNull('Another material problem found in the files, with file and lines and its smallest fix. Null if none.'),
+          ...(c.proposals.length ? {
+            proposals: {
+              type: 'array', description: `One entry for each of the ${c.proposals.length} proposals.`,
+              items: {
+                type: 'object',
+                properties: {
+                  n: { type: 'integer', description: 'The proposal\'s number on the page.' },
+                  decision: { type: 'string', enum: ALBA_VERDICTS },
+                  where: str('The rule, file and line, or example it rests on.'),
+                  why: str('What that says, paraphrased, and why the issue and the fix do or do not follow from it. With Unsure, what is missing.')
+                },
+                required: ['n', 'decision', 'where', 'why']
+              }
+            }
+          } : {}),
+          ...(c.asksHigh ? {
+            high: {
+              type: ['object', 'null'], description: 'Needed with severity High, null otherwise.',
+              properties: {
+                evidence_type: { type: 'string', enum: ALEA_EVIDENCE, description: 'Run: a saved agent run shows it. Test: the page or its files report a reproduced test of it. Plausible: a submission someone could make.' },
+                where: str('Where it can be checked: "Run 2, step 13" or "Run 1, grader result". For Test or Plausible, the input and the relevant check, with file and line.'),
+                score_change: str('What credit is lost or gained, and why. If untested, the expected impact, without a guessed number.')
+              },
+              required: ['evidence_type', 'where', 'score_change']
+            }
+          } : {}),
           please_check: { type: 'array', items: { type: 'string' } }
         },
-        required: ['decision', 'severity', 'severity_reason', 'answer', 'evidence', 'instructions_say', 'runs', 'example', 'last_box', 'second_problem', 'please_check']
+        required: ['decision', 'severity', 'severity_reason', 'answer', 'evidence', 'instructions_say', 'runs', 'example', 'last_box', 'second_problem',
+          ...(c.proposals.length ? ['proposals'] : []), ...(c.asksHigh ? ['high'] : []), 'please_check']
       }
     }
   ];
 }
 
 // What is wrong with a review as handed over, or null.
-function albaCheckReview(r) {
+function albaCheckReview(r, c) {
   const has = (v) => !!String(v || '').trim();
   if (!ALBA_DECISIONS.includes(r.decision)) return `decision must be one of ${ALBA_DECISIONS.join(', ')}`;
   if (r.decision === 'No issue' ? r.severity : !TBA_SEVERITIES.includes(r.severity)) return 'severity is High, Medium or Low, and null only with No issue';
   if (!Array.isArray(r.evidence) || !r.evidence.length || r.evidence.some((e) => !has(e?.where) || !has(e?.found))) return 'evidence needs at least one entry, each with where and found';
   if (!has(r.answer)) return 'answer is empty';
   if (r.decision !== 'No issue' && !has(r.last_box)) return `last_box is needed with ${r.decision}`;
+  if (c.asksHigh && r.severity === 'High') {
+    if (!ALEA_EVIDENCE.includes(r.high?.evidence_type)) return `High needs high.evidence_type, one of ${ALEA_EVIDENCE.join(', ')}`;
+    if (!has(r.high.where) || !has(r.high.score_change)) return 'High needs high.where and high.score_change';
+  }
+  if (c.proposals.length) {
+    const given = Array.isArray(r.proposals) ? r.proposals : [];
+    const off = c.proposals.filter((p) => given.filter((x) => x?.n === p.n).length !== 1).map((p) => p.n);
+    if (off.length || given.length !== c.proposals.length) return `proposals needs exactly one entry for each of the ${c.proposals.length} on the page${off.length ? ` (look at ${off.join(', ')})` : ''}`;
+    const bad = given.find((x) => !ALBA_VERDICTS.includes(x.decision) || !has(x.where) || !has(x.why));
+    if (bad) return `proposal ${bad.n} needs a decision (${ALBA_VERDICTS.join(', ')}), where and why`;
+  }
   return null;
 }
 
@@ -304,7 +348,7 @@ async function albaAnalyse(cfg, docs, data, files, usage) {
   const messages = [{
     role: 'user',
     // Without the answers already on the form: the review is its own.
-    content: `<page>\n${renderAlb({ ...c, withContents: false })}\n</page>\n\n<task_files>\n${files.map(about).join('\n')}\n</task_files>\n\nReview this question.`
+    content: `<page>\n${renderAlb({ ...c, withContents: false })}\n</page>\n\n<task_files>\n${files.map(about).join('\n')}\n</task_files>\n\nReview this question${c.proposals.length ? `, and decide each of the ${c.proposals.length} proposals` : ''}.`
   }];
   const maxTurns = Number(cfg.TB_MAX_TURNS) || 120;
   let nudges = 0;
@@ -315,7 +359,7 @@ async function albaAnalyse(cfg, docs, data, files, usage) {
       thinking: { type: 'adaptive' },
       output_config: { effort: cfg.TB_REVIEW_EFFORT },
       cache_control: { type: 'ephemeral' },
-      system, tools: albaTools(), messages
+      system, tools: albaTools(c), messages
     }, albRun.abort.signal);
     slaCount(usage, msg.usage);
     if (msg.stop_reason === 'refusal') throw slaRefusal(msg, `The review model (${cfg.TB_REVIEW_MODEL})`, turn);
@@ -331,7 +375,7 @@ async function albaAnalyse(cfg, docs, data, files, usage) {
     for (const call of calls) {
       const answer = (content, bad) => results.push({ type: 'tool_result', tool_use_id: call.id, content, ...(bad ? { is_error: true } : {}) });
       if (call.name === 'finish_review') {
-        const bad = albaCheckReview(call.input || {});
+        const bad = albaCheckReview(call.input || {}, c);
         if (!bad) return call.input;
         answer(`Not accepted: ${bad}.`, true);
         continue;
@@ -348,7 +392,7 @@ async function albaAnalyse(cfg, docs, data, files, usage) {
 
 const ALBA_WRITER = `You write the text of an ALE assessment form. The checking is done: the decision, severity and facts are in the user message. You are the Sonnet that was asked to write, so write directly. Use only those facts. Do not change the decision, the severity, a number, a file name or a line reference, and do not say a test was run. What was found by reading is said to be read.
 
-The reviewer's own Voice gate and Output form follow. They govern every word.
+The reviewer's own Voice gate and Output form follow. They govern every word. The page may ask for texts that the Output form does not list. write_form names every one that is needed, and the Voice gate holds for them all.
 
 - No em dash, en dash, semicolon or colon anywhere, code and quotes included. No hyphen used as a dash. Write a place as "scoring.py line 32" and a range as "lines 32 to 47".
 - Sentences are ${ALEA_SENTENCE} words at most, most of them shorter. One idea each.
@@ -357,6 +401,8 @@ The reviewer's own Voice gate and Output form follow. They govern every word.
 - Paraphrase the code and the grading rules. Do not copy them out, and give no personal information.
 - reason answers "Why did you choose this? Cite the evidence you checked." Start with the answer to the question asked. Name each file or run step and say how it supports the decision.
 - last_box answers the label given in the user message. Give the smallest change for Issue, or what is missing for Unsure. If there is a second_problem, add it here in a paragraph of its own. With No issue and nothing worth noting, make it an empty string.
+- proposals, if there are any, answers "Why? Give a short reason for this decision." for each: one to three sentences that cite the rule, file or example, and fit its decision. With Unsure, say what is missing. Do not bring in the original question.
+- where_to_check and score_change, if they are asked for, answer "Where can we check it?" and "How would the score change?" in one or two sentences each.
 
 Hand the text over by calling write_form.`;
 
@@ -366,11 +412,18 @@ const ALBA_LAST = {
   Unsure: 'What else would help you decide?'
 };
 
-const ALBA_WRITE_TOOL = {
-  name: 'write_form',
-  description: 'Hand over both texts.',
-  input_schema: { type: 'object', properties: { reason: { type: 'string' }, last_box: { type: 'string' } }, required: ['reason', 'last_box'] }
-};
+function albaWriteTool(review) {
+  const properties = {
+    ...(review.proposals?.length ? {
+      proposals: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, reason: { type: 'string' } }, required: ['n', 'reason'] } }
+    } : {}),
+    ...(review.high ? { where_to_check: { type: 'string' }, score_change: { type: 'string' } } : {}),
+    reason: { type: 'string' },
+    last_box: { type: 'string' }
+  };
+  return { name: 'write_form', description: 'Hand over every text.', input_schema: { type: 'object', properties, required: Object.keys(properties) } };
+}
+const ALBA_LONGEST = 2000; // characters, the page's limit on the shorter boxes
 
 // The Voice gate's own grep, [–—;:] with no exceptions, and the rules beside it.
 const ALBA_VOICE = [[/\S*\s?[—–‒―]\s?\S*/, 'dash'], [/\S*[;:]\S*/, 'semicolon or colon'], [/\S+ -{1,3} \S+|\w--\w/, 'hyphen used as a dash'],
@@ -383,7 +436,19 @@ function albaCheckWriting(w, review, files) {
   if (reason.length < 30) bad.push('reason must be at least 30 characters');
   if (!files.some((f) => reason.includes(f.path.split('/').pop())) && !/\brun (1|2|one|two)\b/i.test(reason)) bad.push('reason must name a file or a run');
   if (!last && (review.decision !== 'No issue' || review.second_problem)) bad.push('last_box is empty');
-  for (const [where, text] of [['reason', reason], ['last_box', last]]) {
+  const texts = [['reason', reason], ['last_box', last]];
+  const small = (where, text, least) => {
+    if (text.length < least) bad.push(`${where} must be at least ${least} characters`);
+    if (text.length > ALBA_LONGEST) bad.push(`${where} is over ${ALBA_LONGEST} characters`);
+    texts.push([where, text]);
+  };
+  if (review.high) for (const k of ['where_to_check', 'score_change']) small(k, String(w[k] || '').trim(), 12);
+  for (const p of review.proposals || []) {
+    const mine = (Array.isArray(w.proposals) ? w.proposals : []).filter((x) => x?.n === p.n);
+    if (mine.length !== 1) bad.push(`proposals needs one entry for proposal ${p.n}`);
+    else small(`proposal ${p.n}`, String(mine[0].reason || '').trim(), 12);
+  }
+  for (const [where, text] of texts) {
     for (const { s, n } of aleaLongSentences(text)) bad.push(`${where}: a sentence of ${n} words, over ${ALEA_SENTENCE}: "${s.slice(0, 80)}"`);
     for (const [re, what] of ALBA_VOICE) {
       const m = text.match(re);
@@ -415,14 +480,17 @@ async function albaCompare(cfg, facts, w, usage) {
 async function albaWriteUp(cfg, docs, data, review, files, usage) {
   const rules = ['Output form', 'Voice gate'].map((h) => slaSection(docs.claude, h)).filter(Boolean).join('\n\n') || docs.claude;
   const { please_check: _, ...handed } = review;
-  const facts = { task: data.task, question: data.content.question, last_box_label: ALBA_LAST[review.decision], ...handed };
+  const facts = {
+    task: data.task, question: data.content.question, last_box_label: ALBA_LAST[review.decision], ...handed,
+    ...(review.proposals ? { proposals: review.proposals.map((p) => { const { issue, fix } = data.content.proposals.find((x) => x.n === p.n); return { ...p, issue, proposed_fix: fix }; }) } : {})
+  };
   const messages = [{ role: 'user', content: `<facts>\n${JSON.stringify(facts, null, 2)}\n</facts>\n\nWrite the form's text, and hand it over with write_form.` }];
   let bad = ['the writer handed nothing over'];
   for (let draft = 1; draft <= ALBA_DRAFTS; draft++) {
     const msg = await slaClaude(cfg, {
       model: cfg.TB_WRITER_MODEL, max_tokens: 16000, thinking: { type: 'adaptive' },
       system: [{ type: 'text', text: ALBA_WRITER }, { type: 'text', text: `<document path="CLAUDE.md">\n${rules}\n</document>` }],
-      tools: [ALBA_WRITE_TOOL], messages
+      tools: [albaWriteTool(review)], messages
     }, albRun.abort.signal);
     slaCount(usage, msg.usage);
     if (msg.stop_reason === 'refusal') throw slaRefusal(msg, `The writer model (${cfg.TB_WRITER_MODEL})`, null);
@@ -437,14 +505,20 @@ async function albaWriteUp(cfg, docs, data, review, files, usage) {
       // Still differing at the last draft, it goes in flagged: it is a draft
       // on the page, and the user reads it before submitting.
       if (!differ?.length || draft === ALBA_DRAFTS) {
-        return { reason: aleaParagraphs(w.reason).trim(), last_box: aleaParagraphs(w.last_box).trim(), compared: !!differ, differ: differ || [] };
+        const tidy = (x) => aleaParagraphs(x).trim();
+        return {
+          reason: tidy(w.reason), last_box: tidy(w.last_box),
+          ...(review.high ? { where_to_check: tidy(w.where_to_check), score_change: tidy(w.score_change) } : {}),
+          ...(review.proposals ? { proposals: review.proposals.map((p) => ({ n: p.n, decision: p.decision, reason: tidy(w.proposals.find((x) => x.n === p.n).reason) })) } : {}),
+          compared: !!differ, differ: differ || []
+        };
       }
       bad = differ;
     }
     albaLog(`The draft has ${bad.length} thing${bad.length === 1 ? '' : 's'} to correct${draft < ALBA_DRAFTS ? '; sent back to the writer' : ''}.`);
     messages.push({
       role: 'user',
-      content: [{ type: 'tool_result', tool_use_id: call.id, is_error: true, content: `Not accepted. Correct these, change no other fact, and send both texts again:\n${bad.map((x) => `- ${x}`).join('\n')}` }]
+      content: [{ type: 'tool_result', tool_use_id: call.id, is_error: true, content: `Not accepted. Correct these, change no other fact, and send every text again:\n${bad.map((x) => `- ${x}`).join('\n')}` }]
     });
   }
   throw new Error(`The text is still not right after ${ALBA_DRAFTS} drafts: ${bad.slice(0, 5).join('; ')}`);
@@ -453,11 +527,18 @@ async function albaWriteUp(cfg, docs, data, review, files, usage) {
 function albaReviewMd(data, review, answers) {
   const c = data.content;
   const out = [`# ${data.task}${c.number ? ` (#${c.number})` : ''}`, '', `**Question:** ${c.question}`, '', '## Form', '',
+    ...(answers.proposals || []).flatMap((p) => {
+      const on = c.proposals.find((x) => x.n === p.n);
+      return [`### Proposal ${p.n}`, '', `- Issue: ${on.issue}`, `- Proposed fix: ${on.fix}`, `- Decision: ${p.decision}`, '', p.reason, ''];
+    }),
+    ...(answers.proposals ? ['### The original question', ''] : []),
     `- Decision: ${review.decision}`, ...(review.severity ? [`- Severity: ${review.severity}`] : []),
+    ...(answers.evidence_type ? [`- Evidence for High: ${answers.evidence_type}`, '', '### Where can we check it?', '', answers.example, '', '### How would the score change?', '', answers.impact] : []),
     '', '### Why did you choose this? Cite the evidence you checked', '', answers.reason];
   if (answers.fix) out.push('', `### ${ALBA_LAST[review.decision]}`, '', answers.fix);
   out.push('', '## Facts behind it (not for the form)', '', review.answer, '', ...review.evidence.map((e) => `- ${e.where}: ${e.found}`),
-    '', `Instructions: ${review.instructions_say}`, '', `Runs: ${review.runs}`);
+    '', `Instructions: ${review.instructions_say}`, '', `Runs: ${review.runs}`,
+    ...(review.proposals || []).flatMap((p) => ['', `Proposal ${p.n}, ${p.where}: ${p.why}`]));
   if (review.example) out.push('', `Example, traced by hand: ${review.example}`);
   if (review.severity) out.push('', `Severity: ${review.severity_reason}`);
   if (review.please_check.length) out.push('', '## Please check', '', ...review.please_check.map((x) => `- ${x}`));
@@ -623,7 +704,7 @@ async function albaTask(cfg, docs) {
   const s = await albaCommand('state');
   if (!s.aleblind) throw new Error('This is not an ALE investigation page. Open a task from the dashboard and press Start again.');
   if (!s.canFill) throw new Error('The assessment form cannot be filled: the task may not be claimed yet, or is already submitted.');
-  if (s.answered) throw new Error(`${s.task} already has a decision and a reason. Clear them to have it reviewed again.`);
+  if (s.answered) throw new Error(`${s.task} already has answers. Clear them to have it reviewed again.`);
   await albaCommand('hold', { on: true }); // Chrome is not to freeze the page meanwhile
   await albaClear();
 
@@ -643,16 +724,28 @@ async function albaTask(cfg, docs) {
   const record = `auto_reviews/${slaFileStamp()}_${name}.json`;
   albaLog(`Reviewing with ${cfg.TB_REVIEW_MODEL}…`);
   const review = await albaAnalyse(cfg, docs, data, files, usage);
+  if (review.severity !== 'High') delete review.high; // handed over all the same
   const keep = (more) => albaWrite(record, `${JSON.stringify({
     task: data.task, number: c.number, url: c.url, question: c.question, caughtAt: data.caughtAt, unread: unread.map((f) => f.path), review, usage,
     model: cfg.TB_REVIEW_MODEL, writerModel: cfg.TB_WRITER_MODEL, ...more
   }, null, 2)}\n`);
   await keep(); // the costly part, safe before anything else can fail
+  if (review.proposals) {
+    review.proposals.sort((a, b) => a.n - b.n);
+    albaLog(`Proposals: ${review.proposals.map((p) => `${p.n} ${p.decision}`).join(', ')}.`);
+  }
   albaLog(`Decided: ${review.decision}${review.severity ? `, ${review.severity}` : ''}.`);
 
   albaLog(`Writing with ${cfg.TB_WRITER_MODEL}…`);
   const written = await albaWriteUp(cfg, docs, data, review, files, usage);
-  const answers = { decision: review.decision, severity: review.severity, reason: written.reason, fix: written.last_box || null };
+  const answers = {
+    ...(written.proposals ? { proposals: written.proposals } : {}),
+    decision: review.decision,
+    severity: review.severity,
+    ...(review.high ? { evidence_type: review.high.evidence_type, example: written.where_to_check, impact: written.score_change } : {}),
+    reason: written.reason,
+    fix: written.last_box || null
+  };
   // A review already there may be the user's own, so it is never written over.
   const taken = (await albaReadText(`reviews/${name}.md`)) !== null;
   const reviewPath = `reviews/${name}${taken ? `_${slaFileStamp()}` : ''}.md`;
@@ -699,7 +792,7 @@ async function albaTask(cfg, docs) {
 
   let submit = null;
   if (!$('albAutoSubmit').checked) albaLog('Left as a draft: "Submit the assessment" is unticked.');
-  else if (undone.length || !result.state.answered) albaLog('Left as a draft: something is to be looked at before it can go in.');
+  else if (undone.length || !result.state.complete) albaLog(`Left as a draft: something is to be looked at before it can go in${result.state.lacks.length ? ` (still empty: ${result.state.lacks.join(', ')})` : ''}.`);
   else {
     await albaClear();
     albaLog('Pressing Submit assessment…');

@@ -15,7 +15,17 @@ function renderAlb(c, answers = {}) {
   part(`Task files (${files.length})`, files.map((f) => `  ${f.path}${f.image ? ' — image' : f.sameAs ? ` — word for word the same as ${f.sameAs}`
     : f.note ? ` — ${f.note}` : ''}`).join('\n'));
   for (const s of c.sections || []) part(s.title || 'More', s.text);
+  if (c.proposals?.length) {
+    part(`Issues and proposed fixes (${c.proposals.length})`, c.proposalsGuide || 'Does each fix follow from the task requirements?');
+    for (const p of c.proposals) {
+      const given = answers.proposals?.find((x) => x.n === p.n) || {};
+      part(`Proposal ${p.n}`, [tbsField('Issue', p.issue), tbsField('Proposed fix', p.fix), tbsField(`Source${p.source ? ` (${p.source})` : ''}`, p.text),
+        tbsField('Does this fix follow from the task requirements?', given.decision), tbsField('Why?', given.reason)].join('\n'));
+    }
+  }
   part('Your assessment', [tbsField('Decision', answers.decision), tbsField('Severity', answers.severity),
+    ...(answers.severity === 'High' && c.asksHigh ? [tbsField('Evidence for High', answers.evidence_type),
+      tbsField('Where to check it', answers.example), tbsField('How the score would change', answers.impact)] : []),
     tbsField('Why did you choose this?', answers.reason), tbsField(c.lastLabel || 'Last box', answers.fix)].join('\n'));
   part('Severity, as the page explains it', c.severityGuide);
   part('How to investigate', c.guide);
@@ -42,7 +52,17 @@ PROJECTS.aleblind = {
 "decision" is Issue, No issue or Unsure. "severity" is High, Medium or
 Low; leave it out with No issue. "fix" is the last box: the smallest
 change (Issue), further notes (No issue), or what else would help you
-decide (Unsure). Anything left out or null is left alone on the page.`,
+decide (Unsure). High also needs "evidence_type" (Run, Test or
+Plausible), "example" (where to check it) and "impact" (how the score
+would change).
+
+Where the page has proposals, add them, each Accept, Reject or Unsure:
+
+"proposals": [
+  { "n": 1, "decision": "Accept", "reason": "…" }
+]
+
+Anything left out or null is left alone on the page.`,
 
   render: (data) => renderAlb(data.content || {}, data.answers || {}),
   answers: (data) => data.answers || null,
@@ -54,7 +74,8 @@ decide (Unsure). Anything left out or null is left alone on the page.`,
       ? `${meta.read} of ${meta.files} task files read${meta.images ? `, ${meta.images} images listed` : ''}`
       : `${meta.files} task files listed`;
     const same = data.content.files.filter((f) => f.sameAs).map((f) => `\n${f.path} shows the same text as ${f.sameAs}.`).join('');
-    return { msg: `Caught ${data.task || 'the task'}: ${files}.${same}`, kind: data.content.question ? 'ok' : '' };
+    const proposals = meta.proposals ? `, ${meta.proposals} proposal${meta.proposals === 1 ? '' : 's'}` : '';
+    return { msg: `Caught ${data.task || 'the task'}: ${files}${proposals}.${same}`, kind: data.content.question ? 'ok' : '' };
   },
 
   applyStatus(r) {

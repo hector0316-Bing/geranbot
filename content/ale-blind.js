@@ -4,7 +4,11 @@
    the question and what to check, How to investigate, the Task files (a
    picker showing one file at a time), what happened in the saved runs, and
    Your assessment - Decision, Severity, the reason, and a last box whose
-   label follows the decision.
+   label follows the decision. A severity of High brings up three fields more.
+
+   Some pages put Issues and proposed fixes first, in the same form: a card per
+   proposal, each to be accepted, rejected or left unsure, with a reason. A
+   proposal is told by its place, since the names of its fields are made up.
 
    Severity is greyed out until a decision is chosen. Seen only with nothing
    answered: how the form looks once sent, and the page before the task is
@@ -19,13 +23,19 @@
 
 const ALB_DECISIONS = ['Issue', 'No issue', 'Unsure'];
 const ALB_SEVERITIES = ['High', 'Medium', 'Low'];
-const ALB_FIELDS = ['decision', 'severity', 'reason', 'fix'];
+const ALB_HIGH = ['evidence_type', 'example', 'impact']; // asked with High only
+const ALB_FIELDS = ['decision', 'severity', ...ALB_HIGH, 'reason', 'fix'];
+const ALB_VERDICTS = ['Accept', 'Reject', 'Unsure'];
 
 const albForm = () => document.querySelector('#inv-form');
 const albCtl = (name) => albForm()?.querySelector(`[name="${name}"]`) || null;
 const albValue = (name) => (albCtl(name)?.value || '').trim();
 const albPicker = () => document.querySelector('#inv-file');
 const albView = () => document.querySelector('#inv-view');
+
+// The proposals, in the page's order: { n, card, decision, reason }.
+const albProposals = () => Array.from(albForm()?.querySelectorAll('[data-suggestion]') || [])
+  .map((card, i) => ({ n: i + 1, card, decision: card.querySelector('select'), reason: card.querySelector('textarea') }));
 
 const isAlbPage = () => !!(albForm() || (albPicker() && albView()));
 
@@ -159,17 +169,57 @@ function albHead() {
   };
 }
 
+// What the page does not ask for is left out: older pages have no proposals,
+// and no fields for High.
 function albAnswers() {
-  return Object.fromEntries(ALB_FIELDS.map((k) => [k, albValue(k) || null]));
+  const proposals = albProposals().map((p) => ({ n: p.n, decision: p.decision?.value || null, reason: p.reason?.value.trim() || null }));
+  return {
+    ...(proposals.length ? { proposals } : {}),
+    ...Object.fromEntries(ALB_FIELDS.filter((k) => !ALB_HIGH.includes(k) || albCtl(k)).map((k) => [k, albValue(k) || null]))
+  };
+}
+
+// What the form still needs before it can go in, by name.
+function albLacks(a) {
+  const out = (a.proposals || []).filter((p) => !p.decision || !p.reason).map((p) => `proposal ${p.n}`);
+  for (const k of ['decision', 'reason']) if (!a[k]) out.push(k);
+  if (!a.severity && a.decision !== 'No issue') out.push('severity');
+  if (a.severity === 'High') out.push(...ALB_HIGH.filter((k) => k in a && !a[k]));
+  return out;
+}
+
+// One proposal as the page words it, with the source it points to.
+function albReadProposal({ n, card }) {
+  const under = (re) => {
+    const head = Array.from(card.querySelectorAll('strong')).find((s) => re.test(oneLine(s.textContent)));
+    if (!head) return null;
+    const box = head.parentElement.cloneNode(true);
+    box.querySelector('strong').remove();
+    return aleText(box) || null;
+  };
+  const source = card.querySelector('details');
+  const pre = source?.querySelector('pre');
+  return {
+    n,
+    issue: under(/^issue\b/i),
+    fix: under(/^proposed fix\b/i),
+    source: oneLine(source?.querySelector('summary')?.textContent).replace(/^view source\s*[·:-]?\s*/i, '') || null,
+    text: pre ? aleCode(pre) : null
+  };
 }
 
 function albState() {
   const on = isAlbPage();
   const answers = albAnswers();
+  const lacks = on ? albLacks(answers) : [];
   return {
     aleblind: on, url: location.href, ...(on ? albHead() : { task: null }), answers,
     canFill: !!albCtl('decision') && !albCtl('decision').disabled && !albCtl('reason')?.disabled && !albCtl('reason')?.readOnly,
-    answered: !!(answers.decision && answers.reason)
+    // Work of the reviewer's that a review must not write over, and a form
+    // that is ready to go in: the two differ once there are proposals.
+    answered: !!(answers.decision && answers.reason) || !!answers.proposals?.some((p) => p.decision && p.reason),
+    complete: on && !lacks.length,
+    lacks
   };
 }
 
@@ -199,6 +249,7 @@ async function readAlb(options = {}) {
   const question = cards.find((c) => c.tagName !== 'DETAILS' && c.querySelector('.callout')) || cards.find((c) => c.tagName !== 'DETAILS');
   const guide = cards.find((c) => c.tagName === 'DETAILS');
   const head = albHead();
+  const proposals = albProposals();
   const asked = question ? section(question) : { title: null, text: '' };
   const content = {
     ...head,
@@ -206,6 +257,9 @@ async function readAlb(options = {}) {
     question: asked.title,
     brief: asked.text,
     guide: guide ? section(guide).text : null,
+    proposals: proposals.map(albReadProposal),
+    proposalsGuide: aleText(proposals[0]?.card.parentElement.querySelector(':scope > p')) || null,
+    asksHigh: !!albCtl('evidence_type'),
     sections: cards.filter((c) => c !== question && c !== guide).map(section),
     files,
     withContents,
@@ -216,7 +270,7 @@ async function readAlb(options = {}) {
     data: { project: 'aleblind', uid: head.number ? `#${head.number}` : head.task, task: head.task, content, answers: albAnswers() },
     meta: {
       project: 'aleblind', files: files.length, read: files.filter((f) => typeof f.text === 'string').length,
-      images: files.filter((f) => f.image).length, withContents
+      images: files.filter((f) => f.image).length, withContents, proposals: proposals.length
     }
   };
 }
@@ -227,7 +281,7 @@ function albNormalize(input) {
   let data = typeof input === 'string' ? JSON.parse(input) : input;
   if (data?.answers && typeof data.answers === 'object') data = data.answers;
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('JSON must be an object of answers.');
-  const unknown = Object.keys(data).filter((k) => !ALB_FIELDS.includes(k));
+  const unknown = Object.keys(data).filter((k) => !ALB_FIELDS.includes(k) && k !== 'proposals');
   const a = {};
   for (const k of ALB_FIELDS) {
     if (data[k] === undefined || data[k] === null || !String(data[k]).trim()) continue;
@@ -249,7 +303,39 @@ function albNormalize(input) {
   }
   const least = albCtl('reason')?.minLength > 0 ? albCtl('reason').minLength : 30;
   if (a.reason && a.reason.length < least) throw new Error(`"reason" must be at least ${least} characters.`);
-  return { a, decision, unknown };
+
+  if (a.evidence_type && albCtl('evidence_type')) {
+    const e = aleOption(albCtl('evidence_type'), a.evidence_type);
+    if (!e) throw new Error(`evidence_type "${a.evidence_type}" is not Run, Test or Plausible.`);
+    a.evidence_type = e.value;
+  }
+  if (ALB_HIGH.some((k) => a[k]) && (a.severity || albValue('severity')) !== 'High') {
+    throw new Error('"evidence_type", "example" and "impact" go with severity High only.');
+  }
+
+  if (data.proposals !== undefined && data.proposals !== null && !Array.isArray(data.proposals)) throw new Error('"proposals" must be a list.');
+  const cards = albProposals();
+  const proposals = (data.proposals || []).map((p, i) => {
+    const n = Number(p?.n ?? i + 1);
+    const card = cards.find((x) => x.n === n);
+    if (!card) throw new Error(`There is no proposal ${p?.n ?? i + 1} on the page (it has ${cards.length}).`);
+    const row = { n, decision: String(p.decision ?? '').trim(), reason: String(p.reason ?? '').trim() };
+    if (row.decision) {
+      const v = pick(ALB_VERDICTS, row.decision);
+      if (!v) throw new Error(`Proposal ${n}: decision "${row.decision}" is not Accept, Reject or Unsure.`);
+      row.decision = v;
+    }
+    const short = card.reason?.minLength > 0 ? card.reason.minLength : 12;
+    if (row.reason && row.reason.length < short) throw new Error(`Proposal ${n}: the reason must be at least ${short} characters.`);
+    if (card.reason?.maxLength > 0 && row.reason.length > card.reason.maxLength) throw new Error(`Proposal ${n}: the reason is over ${card.reason.maxLength} characters.`);
+    return row;
+  });
+  if (new Set(proposals.map((p) => p.n)).size !== proposals.length) throw new Error('A proposal is given twice.');
+  for (const k of ALB_FIELDS) {
+    const most = albCtl(k)?.maxLength;
+    if (a[k] && most > 0 && a[k].length > most) throw new Error(`"${k}" is over ${most} characters.`);
+  }
+  return { a, proposals, decision, unknown };
 }
 
 const albSaved = () => /^\s*(draft |all changes )?saved\b/i.test(document.querySelector('#inv-state')?.textContent || '');
@@ -258,12 +344,17 @@ async function applyAlb(input, options = {}) {
   if (busy) throw new Error('Already typing. Press Stop first.');
   if (!isAlbPage()) throw new Error('This does not look like an ALE investigation page.');
   if (!albState().canFill) throw new Error('The assessment form cannot be filled: the task may not be claimed yet, or is already submitted.');
-  const { a, decision, unknown } = albNormalize(input);
+  const { a, proposals, decision, unknown } = albNormalize(input);
   // With No issue the page may set the severity itself. If it leaves the
   // required select open and empty, its own "No issue" is the answer.
   const settle = decision === 'No issue' && !a.severity;
-  const keys = ALB_FIELDS.filter((k) => a[k] !== undefined);
-  if (!keys.length) throw new Error('No answers to write - give "decision", "severity", "reason" or "fix".');
+  // Each answer with its field, looked up anew every time. In the page's order.
+  const items = [
+    ...proposals.flatMap((p) => ['decision', 'reason'].filter((k) => p[k])
+      .map((k) => ({ key: `proposal ${p.n} ${k}`, value: p[k], get: () => albProposals()[p.n - 1]?.[k] || null }))),
+    ...ALB_FIELDS.filter((k) => a[k] !== undefined).map((k) => ({ key: k, value: a[k], get: () => albCtl(k) }))
+  ];
+  if (!items.length) throw new Error('No answers to write - give "proposals", "decision", "severity", "reason" or "fix".');
 
   const check = async () => {
     const d = await aleDialog();
@@ -282,14 +373,15 @@ async function applyAlb(input, options = {}) {
   cancelled = false;
   stayAwake();
 
-  const choose = async (name, value) => {
-    // Severity opens only once the page has taken the decision in.
-    await until(() => albCtl(name) && !albCtl(name).disabled, { timeout: 3000 });
-    const sel = albCtl(name);
+  const choose = async (get, value) => {
+    // Severity, and its "No issue", open only once the page has taken the
+    // decision in.
+    await until(() => get() && !get().disabled && !aleOption(get(), value)?.disabled, { timeout: 3000 });
+    const sel = get();
     const opt = aleOption(sel, value);
     if (!opt) return `the page does not offer "${value}"`;
     if (sel.value === opt.value) { unchanged(); return null; }
-    if (sel.disabled) return 'the page keeps it greyed out';
+    if (sel.disabled || opt.disabled) return 'the page keeps it greyed out';
     skippedWrite = false;
     sel.scrollIntoView({ block: 'center' });
     await wait(base * 4);
@@ -300,20 +392,23 @@ async function applyAlb(input, options = {}) {
   };
 
   try {
-    for (const [i, key] of keys.entries()) {
+    for (const [i, { key, value, get }] of items.entries()) {
       checkCancelled();
-      progress = { index: i + 1, total: keys.length, phase: 'writing', unit: 'answer', text: `Writing ${key}, ${i + 1} of ${keys.length}…` };
-      const ctl = albCtl(key);
+      progress = { index: i + 1, total: items.length, phase: 'writing', unit: 'answer', text: `Writing ${key}, ${i + 1} of ${items.length}…` };
+      // The three for High are shown once the page has taken High in.
+      if (ALB_HIGH.includes(key)) await until(() => isVisible(get()), { timeout: 3000 });
+      const ctl = get();
       let wrong = null;
       if (!ctl) wrong = 'no such field on the page';
-      else if (ctl.tagName === 'SELECT') wrong = await choose(key, a[key]);
-      else { await (paste ? pasteInto : typeInto)(ctl, a[key], base); await wait(settleMs); }
+      else if (!isVisible(ctl)) wrong = 'the page does not show it';
+      else if (ctl.tagName === 'SELECT') wrong = await choose(get, value);
+      else { await (paste ? pasteInto : typeInto)(ctl, value, base); await wait(settleMs); }
       if (wrong) missed.push(`"${key}" - ${wrong}`);
       if (key === 'decision' && settle && !wrong) {
         await wait(400);
         const sev = albCtl('severity');
         if (sev && !sev.disabled && sev.value !== 'No issue') {
-          const bad = await choose('severity', 'No issue');
+          const bad = await choose(() => albCtl('severity'), 'No issue');
           if (bad) missed.push(`"severity" - ${bad}`);
         }
       }
@@ -322,11 +417,11 @@ async function applyAlb(input, options = {}) {
     }
 
     // Read back at the end, once the page has had its say on all of them.
-    for (const key of keys) {
+    for (const { key, value, get } of items) {
       if (missed.some((m) => m.startsWith(`"${key}"`))) continue;
-      const ctl = albCtl(key);
-      const want = ctl?.tagName === 'SELECT' ? aleOption(ctl, a[key])?.value : a[key];
-      if (albValue(key).replace(/\r\n?/g, '\n') !== want) missed.push(`"${key}" - the page did not keep it`);
+      const ctl = get();
+      const want = ctl?.tagName === 'SELECT' ? aleOption(ctl, value)?.value : value;
+      if ((ctl?.value || '').trim().replace(/\r\n?/g, '\n') !== want) missed.push(`"${key}" - the page did not keep it`);
     }
 
     // Save draft, whatever the page has saved by itself. It reads "Saved"
@@ -347,7 +442,7 @@ async function applyAlb(input, options = {}) {
     letSleep();
   }
   return {
-    project: 'aleblind', requested: keys.length, filled: keys.length - keys.filter((k) => missed.some((m) => m.startsWith(`"${k}"`))).length,
+    project: 'aleblind', requested: items.length, filled: items.length - items.filter((x) => missed.some((m) => m.startsWith(`"${x.key}"`))).length,
     missed, warnings, unknownKeys: unknown, ranInBackground: hiddenDuringRun, state: albState()
   };
 }
@@ -364,7 +459,7 @@ const ALB_SEND = [/^(yes,? )?send\b/i, /^(yes,? )?submit\b/i, /^(yes\b|confirm\b
 async function albSubmit() {
   if (busy) throw new Error('Already working. Press Stop first.');
   const s = albState();
-  if (!s.canFill || !s.answered || !albValue('severity') && s.answers.decision !== 'No issue') throw new Error('The assessment is not filled in yet.');
+  if (!s.canFill || !s.complete) throw new Error(`The assessment is not filled in yet${s.lacks.length ? `: ${s.lacks.join(', ')}` : ''}.`);
   const d = await aleDialog();
   if (d.open) throw new Error(`The page is asking something, which is left to you: "${d.text}"`);
   const btn = albForm().querySelector('button[type="submit"]');
@@ -496,6 +591,6 @@ PAGE_PROJECTS.aleblind = {
   commands: { state: async () => albState(), image: albImage, submit: albSubmit, tasks: async (a) => albTasks(a), open: async (a) => albOpenTask(a), claim: async () => albClaim(), dashboard: async () => albGoDashboard(), dialog: aleDialog, hold: async (a) => aleHold(a) },
   ping: () => {
     const s = albState();
-    return { aleblind: s.aleblind ? { task: s.task, number: s.number, answered: s.answered } : null };
+    return { aleblind: s.aleblind ? { task: s.task, number: s.number, answered: s.complete } : null };
   }
 };
