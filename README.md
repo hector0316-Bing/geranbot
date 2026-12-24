@@ -2039,13 +2039,14 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
    the folder of task files to read on this computer.
 6. With **Submit the review** ticked, Submit review is pressed and its **Quick
    check before submitting** answered: the recommendation the review came to
-   (Essential, Helpful or Hold, with **What should we check?** filled in and
-   **Keep this report on hold until the concern is resolved** ticked), then
-   **Confirm and submit**. The box saying you are comfortable sharing the
+   (Essential, Helpful or Hold), its reason under **Why this recommendation? If on
+   hold, what should we check?** (50 words at most), with Hold also **Keep this
+   report on hold until the concern is resolved**, then **Confirm and submit**. The box saying you are comfortable sharing the
    findings with the authors is ticked when the review says they are fit to
    share: every approved finding and additional issue confirmed in the files,
-   and clear enough to act on. With Hold, with nothing approved or added, or
-   with a doubt about one, it is left unticked. The choice and its reason are in
+   and clear enough to act on. With Hold, or with a doubt about one, it is
+   left unticked. The page takes no Essential or Helpful without it, so a doubt
+   leaves the report open for you, and the log says so. The choice and its reason are in
    the log and in `reviews/<task>.md`. It goes in as your statement, so untick
    Submit when you want to look first. Submit unticked (the default), the review
    stays a draft. It also stays one if any answer did not go in or a file edit

@@ -899,18 +899,21 @@ function aleReportChoices(d) {
 }
 
 // Submit review opens "Quick check before submitting": the report, then "What
-// should the authors do before using this task?" (Essential, Helpful or Hold;
-// Hold opens "What should we check?"), a box saying the reviewer is
+// should the authors do before using this task?" (Essential, Helpful or Hold),
+// "Why this recommendation? If on hold, what should we check?", required since
+// 2026-12-24 with any of them (12 characters at least), a box saying the reviewer is
 // comfortable sharing the findings, and Confirm and submit. Known from the
 // user's screenshots, not its markup, so each is found by its wording. The
 // box is the reviewer's own statement: ticked only when `share` says so.
 // Anything else the report asks leaves it open, with the reason.
-async function aleSubmit({ recommendation, check = '', share = false } = {}) {
+const ALE_REASON = 12;
+async function aleSubmit({ recommendation, reason = '', share = false } = {}) {
   const s = aleState();
   if (!s.allDone) throw new Error('Not every issue is answered yet.');
   if (!/^(essential|helpful|hold)$/i.test(recommendation || '')) throw new Error('The recommendation must be Essential, Helpful or Hold.');
   const holding = /^hold$/i.test(recommendation);
-  if (holding && !check.trim()) throw new Error('Hold needs what should be checked.');
+  const because = reason.trim();
+  if (because.length < ALE_REASON) throw new Error(`The recommendation needs a reason of at least ${ALE_REASON} characters.`);
   await aleCheckDialog();
   const btn = document.querySelector('[data-do="submit"]');
   if (!btn || btn.disabled) throw new Error('Submit review cannot be pressed.');
@@ -932,7 +935,7 @@ async function aleSubmit({ recommendation, check = '', share = false } = {}) {
   const option = () => Array.from(picker()?.options || [])
     .find((o) => oneLine(o.textContent).toLowerCase().startsWith(recommendation.toLowerCase()));
   const boxes = () => Array.from(report()?.querySelectorAll('textarea, input[type="text"], input:not([type])') || []).filter(isVisible);
-  const box = () => boxes().find((x) => /what should we check/.test(aleHint(x))) || (boxes().length === 1 ? boxes()[0] : null);
+  const box = () => boxes().find((x) => /what should we check|why this recommendation/.test(aleHint(x))) || (boxes().length === 1 ? boxes()[0] : null);
   const isShare = (x) => x.box && /comfortable sharing/i.test(x.options[0].text);
   const shareBox = () => aleReportChoices(report()).find(isShare);
   // With Hold the box is another: "Keep this report on hold until the concern
@@ -964,12 +967,10 @@ async function aleSubmit({ recommendation, check = '', share = false } = {}) {
     await wait(500);
     if (!report() || picker()?.value !== option()?.value) return `the report did not keep "${recommendation}"`;
 
-    if (holding) {
-      if (!await until(box, { timeout: 4000 })) return '"What should we check?" did not appear';
-      if (again) { await clearField(box(), 20); await typeInto(box(), check.trim(), 5); } else await pasteInto(box(), check.trim(), 50);
-      await wait(400);
-      if (box()?.value.trim() !== check.trim()) return 'the report did not keep "What should we check?"';
-    }
+    if (!await until(box, { timeout: 4000 })) return 'the box "Why this recommendation?" was not found';
+    if (again) { await clearField(box(), 20); await typeInto(box(), because, 5); } else await pasteInto(box(), because, 50);
+    await wait(400);
+    if (box()?.value.trim() !== because) return 'the report did not keep "Why this recommendation?"';
     if (share) {
       if (!shareBox()) return 'the "comfortable sharing" box was not found';
       if (!await tick(shareBox, again)) return 'the report did not keep the "comfortable sharing" box';
@@ -1038,7 +1039,7 @@ async function aleSubmit({ recommendation, check = '', share = false } = {}) {
       if (!refused) {
         return leave(`Confirm and submit was pressed, but the page has not said the review went in${toast() ? ` (it says: ${toast()})` : ''}${askShare()}. Look at the page before pressing it again`);
       }
-      why = `the page did not accept the report: "${complaint()}"`;
+      why = `the page did not accept the report: "${complaint()}"${askShare()}`;
       if (again) return leave(why);
       again = true;
     }

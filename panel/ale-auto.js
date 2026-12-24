@@ -46,6 +46,7 @@ const ALEA_IMAGES = 40;            // most images fetched off the page
 const ALEA_IMAGE_BYTES = 3500000;  // each, under the API's limit once in base64
 const ALEA_DRAFTS = 5;             // the writer's draft and four corrections
 const ALEA_SENTENCE = 20;          // the most words in a sentence
+const ALEA_FINAL = 50;             // the most words in the final check's reason
 // The most words in each box of an added issue. The page shows the whole of
 // "What goes wrong?", title and problem, as the issue's heading.
 const ALEA_WORDS = { title: 12, problem: 45, fix: 50, effect: 25, reason: 35, high_where: 35, high_change: 35 };
@@ -368,7 +369,7 @@ function aleaTools() {
           choice: { type: 'string', enum: ALEA_RECOMMENDATIONS, description: 'Hold: something still needs checking, or the guideline\'s Hold rule applies, whatever the severity. Essential: fix before using the task. Helpful: the task could ship without these changes.' },
           reason: str('Why.'),
           check: orNull('For Hold: what the review team should check, and in which files. Null otherwise.'),
-          share: { type: 'boolean', description: 'The final check\'s box "I\'m comfortable sharing the approved findings with the authors". True only if every approved finding and additional issue was confirmed in the files, and is clear and fair enough for the authors to act on as it stands. False with Hold, with nothing approved or added, or with a doubt about any of them.' },
+          share: { type: 'boolean', description: 'The final check\'s box "I\'m comfortable sharing the approved findings with the authors once the final files and tests are checked". True only if every approved finding and additional issue was confirmed in the files, and is clear and fair enough for the authors to act on as it stands. False with Hold, or with a doubt about any of them. With nothing approved or added there is nothing to doubt, so true. The page takes no Essential or Helpful without it, so false leaves the review for the user to submit; that is no reason to say true.' },
           share_reason: str('Why the findings can, or cannot, be shared as they stand. One sentence.')
         },
         required: ['choice', 'reason', 'check', 'share', 'share_reason']
@@ -436,7 +437,7 @@ function aleaCheckReview(r, content) {
   if (!ALEA_RECOMMENDATIONS.includes(r.recommendation?.choice)) return `recommendation.choice must be one of ${ALEA_RECOMMENDATIONS.join(', ')}`;
   if (typeof r.recommendation.share !== 'boolean' || !String(r.recommendation.share_reason || '').trim()) return 'recommendation needs share, true or false, and share_reason';
   if (r.recommendation.share && r.recommendation.choice === 'Hold') return 'recommendation.share is false with Hold: something still needs checking';
-  if (r.recommendation.share && !r.issues.some((x) => x.decision === 'Approve') && !r.additional.length) return 'recommendation.share is false when no finding is approved or added: there is nothing to share';
+  if (!String(r.recommendation.reason || '').trim()) return 'recommendation needs reason';
   if (r.recommendation.choice === 'Hold' && !String(r.recommendation.check || '').trim()) return 'Hold needs recommendation.check: what should be checked';
   return null;
 }
@@ -517,7 +518,7 @@ The reviewer's own voice rules follow. They govern every word.
 - additional: each goes into the page's New issue form. title is the first line of its box "What goes wrong?": one short sentence naming the problem, ending in a full stop. problem is the rest of that box: name the file and its lines in a sentence, as "tests/scoring.py line 94 compares raw text", then say what goes wrong, with one example. Do not repeat the title. fix answers "Describe the smallest change that fixes this issue". effect answers "What would the agent or author see change?".
 - Length of an additional issue: the page shows title and problem together as one heading, so keep them short and clear. At most ${ALEA_WORDS.title} words for title, ${ALEA_WORDS.problem} for problem in two or three sentences, ${ALEA_WORDS.fix} for fix, ${ALEA_WORDS.effect} for effect, and ${ALEA_WORDS.reason} each for reason, high_where and high_change. Give the one point that matters most and its single strongest example. Leave out lists, further cases, side findings and how a score was worked out. Shorten by dropping detail, not by squeezing it in.
 - result: one or two sentences giving the recommendation (Essential, fix before using the task; Helpful, it could ship without these changes; Hold, something still needs checking) and why.
-- hold_check: for Hold, the answer to "What should we check?", with the files to look at. Null otherwise.
+- final_reason: always, for the review team's box "Why this recommendation? If on hold, what should we check?". One to three sentences, ${ALEA_FINAL} words at most, naming the finding that decides it. For Hold, say what to check and in which files.
 
 Hand the text over by calling write_review.`;
 
@@ -551,9 +552,9 @@ const ALEA_WRITE_TOOL = {
         }
       },
       result: { type: 'string' },
-      hold_check: { type: ['string', 'null'] }
+      final_reason: { type: 'string', description: 'Why this recommendation; for Hold, what to check. Never empty.' }
     },
-    required: ['issues', 'additional', 'result', 'hold_check']
+    required: ['issues', 'additional', 'result', 'final_reason']
   }
 };
 
@@ -574,8 +575,9 @@ const aleaLongSentences = (text) => text.split(/\n+|(?<=[.?!]["')`]?)\s+/)
 
 function aleaCheckWriting(w, review, content) {
   const bad = [];
-  const texts = [['result', w.result]];
-  if (review.recommendation.choice === 'Hold') texts.push(['hold_check', w.hold_check]);
+  const texts = [['result', w.result], ['final_reason', w.final_reason]];
+  if (aleaWords(w.final_reason) > ALEA_FINAL) bad.push(`final_reason: ${aleaWords(w.final_reason)} words, over ${ALEA_FINAL}`);
+  if (String(w.final_reason || '').trim().length < 12) bad.push('final_reason: too short, the page wants 12 characters');
   // What the page asks for with a decision, and with a High.
   const asked = (name, x, t) => {
     texts.push([`${name} reason`, t.reason]);
@@ -644,7 +646,7 @@ function aleaParagraphs(text) {
 function aleaLayout(w) {
   const tidy = (x, keys) => ({ ...x, ...Object.fromEntries(keys.map((k) => [k, aleaParagraphs(x[k])])) });
   return {
-    ...tidy(w, ['hold_check']),
+    ...tidy(w, ['final_reason']),
     issues: w.issues.map((x) => tidy(x, ['description', 'fix', 'effect', 'reason', 'high_where', 'high_change'])),
     additional: w.additional.map((x) => ({ ...tidy(x, ['problem', 'fix', 'effect', 'reason', 'high_where', 'high_change']), title: x.title.replace(/\s+/g, ' ') }))
   };
@@ -737,7 +739,7 @@ const aleaDiff = (e) => (e ? `\n\`${e.path}\`\n\n\`\`\`diff\n${e.diff.trimEnd()}
 
 function aleaReviewMd(data, review, w) {
   const out = [`# ${data.task}`, '', `**Result:** ${review.recommendation.choice === 'Hold' ? 'Hold' : `ready (${review.recommendation.choice})`}. ${w.result}`,
-    ...(review.recommendation.choice === 'Hold' ? ['', `**What should we check?** ${w.hold_check}`] : []), '', `**Comfortable sharing with the authors:** ${review.recommendation.share ? 'yes' : 'no'}. ${review.recommendation.share_reason}`, '', '## Proposed issues'];
+    '', `**${review.recommendation.choice === 'Hold' ? 'What should we check?' : 'Why this recommendation?'}** ${w.final_reason}`, '', `**Comfortable sharing with the authors:** ${review.recommendation.share ? 'yes' : 'no'}. ${review.recommendation.share_reason}`, '', '## Proposed issues'];
   if (!review.issues.length) out.push('', 'None.');
   for (const x of review.issues) {
     const p = data.content.issues.find((y) => y.n === x.n);
@@ -925,11 +927,11 @@ async function aleaTask(cfg, docs) {
     await aleaClear();
     aleaLog('Pressing Submit review…');
     submit = await aleaSubmit({
-      recommendation: review.recommendation.choice, check: written.hold_check || '', share: review.recommendation.share
+      recommendation: review.recommendation.choice, reason: written.final_reason, share: review.recommendation.share
     });
     aleaLog(submit.submitted ? `Submitted as ${review.recommendation.choice}${review.recommendation.share ? ', with "comfortable sharing" ticked' : ', with "comfortable sharing" left unticked'}. ${review.recommendation.share_reason}` : `Not submitted: ${submit.why}.`);
   }
-  if (!submit?.submitted) todo.unshift(`At the final check choose ${review.recommendation.choice}${written.hold_check && review.recommendation.choice === 'Hold' ? `, and under "What should we check?": ${written.hold_check}` : `: ${review.recommendation.reason}`} Sharing with the authors: ${review.recommendation.share ? 'yes' : 'no'}, ${review.recommendation.share_reason}`);
+  if (!submit?.submitted) todo.unshift(`At the final check choose ${review.recommendation.choice}, and under "Why this recommendation?": ${written.final_reason} Sharing with the authors: ${review.recommendation.share ? 'yes' : 'no'}, ${review.recommendation.share_reason}`);
   await keep({ written, answers, todo, fill: { filled: result.filled, requested: result.requested, missed: result.missed }, submit });
   for (const t of todo) aleaLog(`For you: ${t}`);
   return { task: data.task, todo, missed: result.missed.length, submit };
