@@ -242,8 +242,9 @@ function aleReadAdded(el) {
 }
 
 /* ---------- the task files ----------
-   The picker shows one file at a time, so reading them all means choosing
-   each in turn. The one that was open is chosen again afterwards. */
+   Their contents come from the page's zip alone, which the panel downloads.
+   The picker is read for their names, and put back as it was found after the
+   Guidelines and Diff tabs. */
 
 const alePicker = () => document.querySelector('#picker');
 const aleTab = (name) => document.querySelector(`#tabs [data-do="tab:${name}"]`);
@@ -310,18 +311,6 @@ async function aleShowFile(path) {
   });
 }
 
-function aleReadShown(path) {
-  const wrap = aleWrap();
-  if (!wrap) return { path, text: null, note: 'the page showed nothing' };
-  if (wrap.querySelector('img')) return { path, text: null, image: true };
-  const box = wrap.querySelector('textarea');
-  if (box) return box.value || !aleSourceBytes(path) ? { path, text: box.value } : { path, text: null, note: 'the page showed it empty' };
-  const pre = wrap.querySelector('pre, code');
-  if (pre || wrap.querySelector('.line')) return { path, text: aleCode(pre || wrap) };
-  // Whatever the page says of a file it cannot show, or a viewer not seen yet.
-  return { path, text: null, note: aleText(wrap).slice(0, 300) || 'empty, or not shown by the page' };
-}
-
 // The Files tab as it was found: open or shut, which tab, which file.
 async function aleWithMaterials(fn) {
   const box = document.querySelector('#materials');
@@ -375,24 +364,6 @@ async function aleZipFrom(find, press) {
   } catch { return { press: true }; }
 }
 
-async function aleReadFiles(paths = aleFilePaths()) {
-  const files = [];
-  for (const [i, path] of paths.entries()) {
-    checkCancelled();
-    progress = { index: i + 1, total: paths.length, phase: 'reading', unit: 'file', text: `Reading file ${i + 1} of ${paths.length}: ${path}` };
-    files.push(await aleShowFile(path) ? aleReadShown(path) : { path, text: null, note: 'the page did not open it' });
-  }
-  return files;
-}
-
-// Files the zip left out, read off the picker.
-async function aleFiles({ paths }) {
-  if (busy) throw new Error('Already working. Press Stop first.');
-  busy = true;
-  cancelled = false;
-  try { return await aleWithMaterials(() => aleReadFiles(paths)); } finally { busy = false; progress = null; }
-}
-
 // The Guidelines and Diff tabs, as text.
 async function aleReadTab(name) {
   if (!aleTab(name) || !await aleShowTab(name)) return null;
@@ -400,25 +371,6 @@ async function aleReadTab(name) {
   const copy = document.querySelector('#materials .inside-files')?.cloneNode(true);
   copy?.querySelectorAll('#tabs, [data-review-zip]').forEach((x) => x.remove());
   return aleText(copy) || null;
-}
-
-// One image of the task, as base64, for the review model to look at.
-async function aleImage({ path }) {
-  return aleWithMaterials(async () => {
-    if (!await aleShowFile(path)) throw new Error(`The page did not open ${path}.`);
-    const img = aleWrap()?.querySelector('img');
-    if (!img) throw new Error(`${path} is not shown as an image.`);
-    const res = await fetch(img.src);
-    if (!res.ok) throw new Error(`${path} answered ${res.status}.`);
-    const blob = await res.blob();
-    const url = await new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-      r.readAsDataURL(blob);
-    });
-    return { path, type: blob.type, size: blob.size, base64: url.slice(url.indexOf(',') + 1) };
-  });
 }
 
 /* ---------- catching ---------- */
@@ -439,7 +391,7 @@ async function readAle(options = {}) {
   const withContents = options.includeContents !== false;
   const head = aleHead();
 
-  let files = aleFilePaths().map((path) => ({ path }));
+  const files = aleFilePaths().map((path) => ({ path }));
   let guidelines = null;
   let diff = null;
   let zip = false; // the panel downloads the files; they are only listed here
@@ -449,8 +401,7 @@ async function readAle(options = {}) {
     cancelled = false;
     try {
       await aleWithMaterials(async () => {
-        zip = options.files === 'zip' && !!await until(aleZipButton, { timeout: 1500 });
-        if (!zip) files = await aleReadFiles();
+        zip = !!await until(aleZipButton, { timeout: 5000 });
         guidelines = await aleReadTab('Guidelines');
         diff = await aleReadTab('Diff');
       });
@@ -494,8 +445,7 @@ async function readAle(options = {}) {
     data: { project: 'ale', uid: head.number ? `#${head.number}` : head.task, task: head.task, content, answers },
     meta: {
       project: 'ale', issues: issues.length, done: issues.filter((x) => !x.lacks.length).length,
-      files: files.length, read: files.filter((f) => typeof f.text === 'string').length,
-      images: files.filter((f) => f.image).length, withContents, zip
+      files: files.length, read: 0, images: 0, withContents, zip
     }
   };
 }
@@ -1150,7 +1100,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), seen: async () => aleSeen(aleHead(), '#materials'), image: aleImage, zip: aleZip, files: aleFiles, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, tasks: async (a) => aleTasks(a), open: async (a) => aleOpenTask(a), claimPrompt: async () => aleClaimPrompt(), dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
+  commands: { state: async () => aleState(), seen: async () => aleSeen(aleHead(), '#materials'), zip: aleZip, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, tasks: async (a) => aleTasks(a), open: async (a) => aleOpenTask(a), claimPrompt: async () => aleClaimPrompt(), dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

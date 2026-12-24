@@ -123,26 +123,15 @@ function qaMatch(paths, entries) {
 async function qaDownload(w, name, seen) {
   qaLog('Downloading the task files, which are not in the workspace yet…');
   const { tabId, project, abort } = qaRun;
-  const { data, meta } = await send({ type: 'EXTRACT', options: { project, includeContents: true, files: 'zip' } }, tabId);
+  const { data, meta } = await send({ type: 'EXTRACT', options: { project, includeContents: true } }, tabId);
   if (w.name(data.content) !== name) throw new Error(`The tab no longer shows ${seen.task}.`);
   const zip = await w.add(data, meta, tabId, abort.signal);
   qaCheckStop();
-  if (meta.zipFailed) qaNote(`The zip could not be read, so the files were opened one by one: ${meta.zipFailed}`);
+  if (!zip) { qaNote(`The review files could not be downloaded: ${meta.zipFailed}.`); return []; }
   const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, extra: f.extra, image: null }));
-  if (zip) aleaTakeBytes(files, zip);
-  else {
-    for (const f of data.content.files.filter((x) => x.image).slice(0, ALEA_IMAGES)) {
-      qaCheckStop();
-      const file = files.find((x) => x.path === f.path);
-      try {
-        const got = await qaCommand('image', { path: f.path });
-        Object.assign(file, { size: got.size, bytes: slaFromBase64(got.base64) });
-        if (/^image\/(png|jpeg|gif|webp)$/.test(got.type) && got.size <= ALEA_IMAGE_BYTES) file.image = got;
-      } catch (e) { file.note = e.message; }
-    }
-  }
+  aleaTakeBytes(files, zip);
   for (const f of files) f.there = f.text !== null || !!f.bytes;
-  if (files.some((f) => f.there)) await w.save(name, data, files, zip?.bytes || null);
+  if (files.some((f) => f.there)) await w.save(name, data, files, zip.bytes);
   return files;
 }
 

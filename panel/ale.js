@@ -5,7 +5,8 @@
    issue with its evidence, fix and file change, the run details, Additional
    issues, and last the page's Guidelines, its Diff and each file's contents.
 
-   The files come from the page's "Download review files (.zip)", read here.
+   The files come from the page's "Download review files (.zip)", read here,
+   and from nowhere else.
 
    Needs panel/core.js, and panel/tbscience.js for tbsField and tbsIndent; for
    the zip, panel/unzip.js and panel/suitelife-auto.js, which load later. */
@@ -56,6 +57,7 @@ async function aleDownload(project, tabId, signal) {
 // The zip's files under the picker's names. The zip may hold them in a folder
 // of its own: it is the one most of the picker's files are found under.
 function aleMatchFiles(paths, entries) {
+  if (!paths.length && entries.length) return entries.map((entry) => ({ path: entry.path, entry, extra: true }));
   const roots = new Map();
   for (const p of paths) {
     for (const e of entries) {
@@ -73,54 +75,40 @@ function aleMatchFiles(paths, entries) {
   ];
 }
 
-// The page says which files its zip leaves out ("12 unavailable here. See
-// OMITTED.txt."), and its picker may show them all the same.
-async function aleReadOmitted(data, files, tabId) {
-  const paths = files.filter((f) => !f.entry && !ALE_IMAGE.test(f.path)).map((f) => f.path);
-  if (!paths.length) return;
-  let got = [];
-  try {
-    got = (await send({ type: 'COMMAND', name: 'files', args: { paths }, options: { project: data.project } }, tabId)).result || [];
-  } catch { /* they stay listed as not in the zip */ }
-  for (const g of got) {
-    const f = data.content.files.find((x) => x.path === g.path);
-    if (typeof g.text === 'string') { f.text = g.text; delete f.note; } else if (g.image) { f.image = true; delete f.note; } else if (g.note) f.note = `not in the downloaded zip; the page says: ${g.note}`;
-  }
-}
-
 const ALE_IMAGE = /\.(png|jpe?g|gif|webp|bmp|tiff?|svg)$/i;
 
-// The contents, put into a catch that only listed the files. Without the zip
-// they are read through the picker, as before, and that is said. The zip and
-// its bytes are handed back, and never go into the catch itself.
+// The contents, put into a catch that only listed the files. The zip is the one
+// source: a download that fails is tried once more, and then the files stay
+// listed only, with the reason in meta.zipFailed and null handed back. The zip
+// and its bytes are handed back, and never go into the catch itself.
 async function aleAddFiles(data, meta, tabId, signal) {
-  if (!meta.zip) return null;
-  try {
-    const bytes = await aleDownload(data.project, tabId, signal);
-    const entries = await unzip(bytes);
-    const files = aleMatchFiles(data.content.files.map((f) => f.path), entries);
-    if (!files) throw new Error('the zip holds none of the files the page lists');
-    data.content.files = files.map(({ path, entry, extra }) => ({
-      path,
-      text: entry?.text ?? null,
-      ...(extra ? { extra } : {}),
-      ...(!entry ? { note: 'not in the downloaded zip' }
-        : entry.text !== null ? {} : ALE_IMAGE.test(path) ? { image: true }
-          : { note: entry.bytes ? 'not a text file' : 'could not be unpacked' })
-    }));
-    await aleReadOmitted(data, files, tabId);
-    Object.assign(meta, {
-      files: files.length, read: data.content.files.filter((f) => typeof f.text === 'string').length,
-      images: data.content.files.filter((f) => f.image).length
-    });
-    return { bytes, files };
-  } catch (e) {
-    if (e.message === 'Stopped.' || signal?.aborted) throw new Error('Stopped.');
-    const again = await send({ type: 'EXTRACT', options: { project: data.project, includeContents: true } }, tabId);
-    Object.assign(data, again.data);
-    Object.assign(meta, again.meta, { zipFailed: e.message });
-    return null;
+  if (!meta.withContents) return null;
+  let failed = 'the page has no "Download review files" button';
+  for (let go = 1; meta.zip && go <= 2; go++) {
+    try {
+      const bytes = await aleDownload(data.project, tabId, signal);
+      const files = aleMatchFiles(data.content.files.map((f) => f.path), await unzip(bytes));
+      if (!files) throw new Error('the zip holds none of the files the page lists');
+      data.content.files = files.map(({ path, entry, extra }) => ({
+        path,
+        text: entry?.text ?? null,
+        ...(extra ? { extra } : {}),
+        ...(!entry ? { note: 'not in the downloaded zip' }
+          : entry.text !== null ? {} : ALE_IMAGE.test(path) ? { image: true }
+            : { note: entry.bytes ? 'not a text file' : 'could not be unpacked' })
+      }));
+      Object.assign(meta, {
+        files: files.length, read: data.content.files.filter((f) => typeof f.text === 'string').length,
+        images: data.content.files.filter((f) => f.image).length
+      });
+      return { bytes, files };
+    } catch (e) {
+      if (e.message === 'Stopped.' || signal?.aborted) throw new Error('Stopped.');
+      failed = e.message;
+    }
   }
+  meta.zipFailed = failed;
+  return null;
 }
 
 function aleRenderIssue(x) {
@@ -210,16 +198,16 @@ out or null is left alone on the page.`,
   answers: (data) => data.answers || null,
   toInputText: (data) => answersJson(data.answers),
 
-  catchOptions: () => ({ includeContents: $('aleFiles').checked, files: 'zip' }),
+  catchOptions: () => ({ includeContents: $('aleFiles').checked }),
   finishCatch: (data, meta, tabId) => aleAddFiles(data, meta, tabId),
   catchStatus(data, meta) {
     const files = meta.withContents
-      ? `${meta.read} of ${meta.files} task files read${meta.zip ? ' from the zip' : ' one by one'}${meta.images ? `, ${meta.images} images listed` : ''}`
+      ? `${meta.read} of ${meta.files} task files read from the zip${meta.images ? `, ${meta.images} images listed` : ''}`
       : `${meta.files} task files listed`;
-    const absent = data.content.files.filter((f) => /^(not in the|could not|the page)/.test(f.note || '')).map((f) => f.path);
+    const absent = data.content.files.filter((f) => /^(not in the|could not)/.test(f.note || '')).map((f) => f.path);
     return {
       msg: `Caught ${data.task || 'the task'}: ${meta.issues} issues, ${meta.done} answered; ${files}.`
-        + `${meta.zipFailed ? `\nThe zip could not be read, so the picker was used: ${meta.zipFailed}` : ''}`
+        + `${meta.zipFailed ? `\nThe zip could not be downloaded, so the files are only listed: ${meta.zipFailed}.` : ''}`
         + `${absent.length ? `\nNot read: ${absent.join(', ')}` : ''}`,
       kind: meta.issues && !meta.zipFailed && !absent.length ? 'ok' : ''
     };

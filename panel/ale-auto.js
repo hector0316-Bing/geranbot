@@ -6,8 +6,8 @@
    1. the page is caught: the issues, every task file, the Guidelines and Diff
       tabs, the run details, and the task's images;
       The files come from "Download review files (.zip)", kept as
-      tasks/<task>.zip and unpacked into tasks/<task>/. Should that fail,
-      each file is opened in the page's picker instead, and the log says so;
+      tasks/<task>.zip and unpacked into tasks/<task>/. Without it the run
+      stops: nothing is opened file by file;
    2. the review model (Opus) reads the files through tools, runs the
       guideline's four checks, judges each proposed issue and fix and looks
       for what was missed, handing over facts and decisions - no prose;
@@ -42,7 +42,6 @@ const ALEA_DECISIONS = ['Approve', 'Reject', 'Ask an expert'];
 const ALEA_EVIDENCE = ['Run', 'Test', 'Plausible'];
 const ALEA_BOX = 2000;             // characters, the page's limit on a High's two boxes
 const ALEA_RECOMMENDATIONS = ['Essential', 'Helpful', 'Hold'];
-const ALEA_IMAGES = 40;            // most images fetched off the page
 const ALEA_IMAGE_BYTES = 3500000;  // each, under the API's limit once in base64
 const ALEA_DRAFTS = 5;             // the writer's draft and four corrections
 const ALEA_SENTENCE = 20;          // the most words in a sentence
@@ -244,36 +243,18 @@ function aleaTakeBytes(files, zip) {
 
 async function aleaCatch() {
   const run = aleRun;
-  const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'ale', includeContents: true, files: 'zip' } }, run.tabId);
+  const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'ale', includeContents: true } }, run.tabId);
   if (meta.zip) aleaLog('Downloading the review files…');
   const zip = await aleAddFiles(data, meta, run.tabId, run.abort.signal);
   aleaCheckStop();
-  if (meta.zipFailed) aleaLog(`The zip could not be read, so the files were opened one by one: ${meta.zipFailed}`);
+  if (!zip) throw new Error(`The review files could not be downloaded, so nothing was reviewed: ${meta.zipFailed}.`);
   data.caughtAt = stamp();
   const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, extra: f.extra, image: null }));
-  if (zip) {
-    aleaTakeBytes(files, zip);
-    return { data, files, zip: zip.bytes };
-  }
-  const images = data.content.files.filter((f) => f.image);
-  for (const [i, f] of images.slice(0, ALEA_IMAGES).entries()) {
-    aleaCheckStop();
-    run.page = `Fetching image ${i + 1} of ${images.length}: ${f.path}`;
-    try {
-      const got = await aleaCommand('image', { path: f.path });
-      const file = files.find((x) => x.path === f.path);
-      file.size = got.size;
-      file.bytes = slaFromBase64(got.base64);
-      if (/^image\/(png|jpeg|gif|webp)$/.test(got.type) && got.size <= ALEA_IMAGE_BYTES) file.image = got;
-      else file.note = `an image that cannot be shown to you (${got.type}, ${got.size} bytes)`;
-    } catch (e) { aleaLog(`${f.path}: ${e.message}`); }
-  }
-  if (images.length > ALEA_IMAGES) aleaLog(`Only the first ${ALEA_IMAGES} of ${images.length} images were fetched.`);
-  return { data, files, zip: null };
+  aleaTakeBytes(files, zip);
+  return { data, files, zip: zip.bytes };
 }
 
-// tasks/<task>.zip as it was received, and tasks/<task>/ from it - or from the
-// picker's files without one. CLAUDE.md wants the originals kept as they are:
+// tasks/<task>.zip as it was received, and tasks/<task>/ from it. CLAUDE.md wants the originals kept as they are:
 // what is already there is left alone, and said so when it differs now.
 async function aleaSaveFiles(name, files, zip, log = aleaLog) {
   const dir = `tasks/${name}`;

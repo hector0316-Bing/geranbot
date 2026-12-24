@@ -59,119 +59,6 @@ const albZipButton = () => {
     .find((b) => /\bdownload\b/i.test(buttonText(b)) && /\bzip\b/i.test(buttonText(b))) || null;
 };
 
-function albLoading() {
-  const view = albView();
-  return !view || view.getAttribute('aria-busy') === 'true'
-    || (!view.querySelector('pre, table, img') && /^\s*(loading|opening|fetching|reading|please wait)\b/i.test(view.textContent));
-}
-
-// Show one file, and wait until the page has drawn it and gone quiet. The
-// drawing itself is watched for, since two files can hold the same text.
-async function albShow(ref) {
-  const view = albView();
-  const picker = albPicker();
-  if (!view || !picker) return false;
-  let last = 0;
-  const start = Date.now();
-  const seen = new MutationObserver(() => { last = Date.now(); });
-  // The parent, in case the page puts a new view in the old one's place.
-  seen.observe(view.parentElement, { childList: true, subtree: true, characterData: true });
-  try {
-    // Chosen already: only its button makes the page draw it again.
-    const same = picker.value === ref;
-    if (same) document.querySelector(`button[data-ref="${CSS.escape(ref)}"]`)?.click();
-    else setDiscrete(picker, ref);
-    return !!await until(() => {
-      if (albLoading()) return false;
-      const empty = !albView().textContent.trim() && !albView().querySelector('img');
-      if (empty && Date.now() - start < 2500) return false; // on its way, or an empty file
-      if (last) return Date.now() - last >= 200;
-      return same && Date.now() - start > 2500; // nothing to redraw: it is what is shown
-    }, { timeout: 15000, step: 40 });
-  } finally {
-    seen.disconnect();
-  }
-}
-
-const albCell = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-
-function albReadShown(path) {
-  const view = albView();
-  if (view.querySelector('img')) return { path, text: null, image: true };
-  const pre = view.querySelector('pre');
-  if (pre) return { path, text: aleCode(pre) };
-  const table = view.querySelector('table');
-  if (table) {
-    // A CSV drawn as a table goes back to being one.
-    return { path, text: `${Array.from(table.rows).map((r) => Array.from(r.cells).map((c) => albCell(oneLine(c.textContent))).join(',')).join('\n')}\n` };
-  }
-  return { path, text: null, note: aleText(view).slice(0, 300) || 'empty, or not shown by the page' };
-}
-
-// The view put back as it was found, known by what it showed.
-async function albWithView(fn) {
-  const before = albView()?.textContent;
-  const value = albPicker()?.value;
-  const shown = new Map();
-  try {
-    return await fn(shown);
-  } finally {
-    const ref = Array.from(shown).find(([, text]) => norm(text) === norm(before))?.[0] || value;
-    if (ref && before?.trim()) await albShow(ref);
-  }
-}
-
-async function albReadFiles(list = albFiles()) {
-  const files = [];
-  await albWithView(async (shown) => {
-    for (const [i, f] of list.entries()) {
-      checkCancelled();
-      progress = { index: i + 1, total: list.length, phase: 'reading', unit: 'file', text: `Reading file ${i + 1} of ${list.length}: ${f.path}` };
-      if (!await albShow(f.ref)) { files.push({ path: f.path, text: null, note: 'the page did not open it' }); continue; }
-      let got = albReadShown(f.path);
-      const twin = () => got.text && files.find((x) => x.text === got.text);
-      if (twin()) {
-        // Word for word an earlier file: looked at once more, in case the
-        // page was still showing that one.
-        await wait(1500);
-        got = albReadShown(f.path);
-        if (twin()) got.sameAs = twin().path;
-      }
-      shown.set(f.ref, albView().textContent);
-      files.push(got);
-    }
-  });
-  return files;
-}
-
-// Files the zip left out, read off the picker.
-async function albFilesAt({ paths }) {
-  if (busy) throw new Error('Already working. Press Stop first.');
-  busy = true;
-  cancelled = false;
-  try { return await albReadFiles(albFiles().filter((f) => paths.includes(f.path))); } finally { busy = false; progress = null; }
-}
-
-// One image of the task, as base64, for the review model to look at.
-async function albImage({ path }) {
-  const file = albFiles().find((f) => f.path === path);
-  if (!file) throw new Error(`There is no ${path} on the page.`);
-  return albWithView(async () => {
-    const img = await albShow(file.ref) && albView().querySelector('img');
-    if (!img) throw new Error(`${path} is not shown as an image.`);
-    const res = await fetch(img.src);
-    if (!res.ok) throw new Error(`${path} answered ${res.status}.`);
-    const blob = await res.blob();
-    const url = await new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-      r.readAsDataURL(blob);
-    });
-    return { path, type: blob.type, size: blob.size, base64: url.slice(url.indexOf(',') + 1) };
-  });
-}
-
 /* ---------- catching ---------- */
 
 function albHead() {
@@ -243,15 +130,9 @@ function albState() {
 async function readAlb(options = {}) {
   if (!isAlbPage()) throw new Error('No question or assessment form on this page. Open an ALE investigation first (this may be the dashboard).');
   const withContents = options.includeContents !== false;
-  let files = albFiles().map((f) => ({ path: f.path }));
-  // With the zip the panel downloads the files; they are only listed here.
-  const zip = withContents && options.files === 'zip' && files.length > 0 && !!albZipButton();
-  if (withContents && !zip) {
-    if (busy) throw new Error('Already working. Press Stop first.');
-    busy = true;
-    cancelled = false;
-    try { files = await albReadFiles(); } finally { busy = false; progress = null; }
-  }
+  const files = albFiles().map((f) => ({ path: f.path }));
+  // The panel downloads the zip; the files are only listed here.
+  const zip = withContents && !!await until(albZipButton, { timeout: 5000 });
 
   // The cards, by what each holds: the question is the first plain one, the
   // rest (the saved runs, and any not seen yet) are kept under their titles.
@@ -288,8 +169,7 @@ async function readAlb(options = {}) {
   return {
     data: { project: 'aleblind', uid: head.number ? `#${head.number}` : head.task, task: head.task, content, answers: albAnswers() },
     meta: {
-      project: 'aleblind', files: files.length, read: files.filter((f) => typeof f.text === 'string').length,
-      images: files.filter((f) => f.image).length, withContents, zip, proposals: proposals.length
+      project: 'aleblind', files: files.length, read: 0, images: 0, withContents, zip, proposals: proposals.length
     }
   };
 }
@@ -614,7 +494,7 @@ PAGE_PROJECTS.aleblind = {
   detect: () => (isAlbPage() ? 'its question and assessment form' : null),
   read: readAlb,
   apply: applyAlb,
-  commands: { state: async () => albState(), seen: async () => aleSeen(isAlbPage() ? albHead() : {}, '#inv-view'), image: albImage, zip: async ({ press = false } = {}) => aleZipFrom(albZipButton, press), files: albFilesAt, bytes: ({ url }) => aleBase64(url), submit: albSubmit, tasks: async (a) => albTasks(a), open: async (a) => albOpenTask(a), claim: async (a) => albClaim(a), dashboard: async () => albGoDashboard(), dialog: aleDialog, hold: async (a) => aleHold(a) },
+  commands: { state: async () => albState(), seen: async () => aleSeen(isAlbPage() ? albHead() : {}, '#inv-view'), zip: async ({ press = false } = {}) => aleZipFrom(albZipButton, press), bytes: ({ url }) => aleBase64(url), submit: albSubmit, tasks: async (a) => albTasks(a), open: async (a) => albOpenTask(a), claim: async (a) => albClaim(a), dashboard: async () => albGoDashboard(), dialog: aleDialog, hold: async (a) => aleHold(a) },
   ping: () => {
     const s = albState();
     return { aleblind: s.aleblind ? { task: s.task, number: s.number, answered: s.complete } : null };

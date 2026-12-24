@@ -5,8 +5,8 @@
 
    1. the page is caught with every task file and image, and saved into
       task/<number and name>/ - a file already there is left alone. The files
-      come from the page's zip, kept beside that folder, or from its picker
-      where there is no zip or it fails;
+      come from the page's zip, kept beside that folder. Without it the run
+      stops: nothing is opened file by file;
    2. the review model reads the files through tools and answers the question,
       handing over a decision, a severity and facts - no prose;
    3. a Sonnet writes the two boxes from those facts alone. The text must pass
@@ -187,29 +187,15 @@ async function albaOnPage(fn) {
 
 async function albaCatch() {
   const run = albRun;
-  const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'aleblind', includeContents: true, files: 'zip' } }, run.tabId);
+  const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'aleblind', includeContents: true } }, run.tabId);
   if (meta.zip) albaLog('Downloading the review files…');
   const zip = await albAddFiles(data, meta, run.tabId, run.abort.signal);
   albaCheckStop();
-  if (meta.zipFailed) albaLog(`The zip could not be read, so the files were opened one by one: ${meta.zipFailed}`);
+  if (!zip) throw new Error(`The review files could not be downloaded, so nothing was reviewed: ${meta.zipFailed}.`);
   data.caughtAt = stamp();
   const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, sameAs: f.sameAs, extra: f.extra, image: null }));
-  if (zip) {
-    aleaTakeBytes(files, zip);
-    return { data, files, zip: zip.bytes };
-  }
-  for (const f of data.content.files.filter((x) => x.image)) {
-    albaCheckStop();
-    const file = files.find((x) => x.path === f.path);
-    try {
-      const got = await albaCommand('image', { path: f.path });
-      file.size = got.size;
-      file.bytes = slaFromBase64(got.base64);
-      if (/^image\/(png|jpeg|gif|webp)$/.test(got.type) && got.size <= ALEA_IMAGE_BYTES) file.image = got;
-      else file.note = `an image that cannot be shown to you (${got.type}, ${got.size} bytes)`;
-    } catch (e) { file.note = e.message; albaLog(`${f.path}: ${e.message}`); }
-  }
-  return { data, files, zip: null };
+  aleaTakeBytes(files, zip);
+  return { data, files, zip: zip.bytes };
 }
 
 // task/<name>/, laid out as the workspace's own task/ is. CLAUDE.md wants the
@@ -363,7 +349,7 @@ async function albaAnalyse(cfg, docs, data, files, usage) {
       cache_control: { type: 'ephemeral', ttl: '1h' }
     }
   ];
-  const about = (f) => `${f.path}${f.image ? '  (image)' : f.text === null ? '  (contents not shown)' : ''}${f.extra ? '  (in the zip only, not listed on the page)' : ''}${f.sameAs ? `  (the page shows the same text as for ${f.sameAs})` : ''}`;
+  const about = (f) => `${f.path}${f.image ? '  (image)' : f.text === null ? '  (contents not shown)' : ''}${f.extra ? '  (in the zip only, not listed on the page)' : ''}${f.sameAs ? `  (the same text as ${f.sameAs})` : ''}`;
   const messages = [{
     role: 'user',
     // Without the answers already on the form: the review is its own.

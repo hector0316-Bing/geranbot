@@ -4,14 +4,13 @@
    and what to check, then the list of files, the saved runs, the answers so
    far, How to investigate, and each file's contents.
 
-   The files come from the page's "Download review files (.zip)" where it has
-   one, else from its picker.
+   The files come from the page's "Download review files (.zip)" alone.
 
    Needs panel/core.js, panel/tbscience.js for tbsField, and panel/ale.js for
    aleAddFiles. */
 
 // The zip's contents put into a catch that only listed the files. A file that
-// is word for word an earlier one is named as such, as the picker's reading does.
+// is word for word an earlier one is named as such.
 async function albAddFiles(data, meta, tabId, signal) {
   const zip = await aleAddFiles(data, meta, tabId, signal);
   if (zip) {
@@ -86,15 +85,15 @@ Anything left out or null is left alone on the page.`,
   answers: (data) => data.answers || null,
   toInputText: (data) => answersJson(data.answers),
 
-  catchOptions: () => ({ includeContents: $('albFiles').checked, files: 'zip' }),
+  catchOptions: () => ({ includeContents: $('albFiles').checked }),
   finishCatch: (data, meta, tabId) => albAddFiles(data, meta, tabId),
   catchStatus(data, meta) {
     const files = meta.withContents
-      ? `${meta.read} of ${meta.files} task files read${meta.zip ? ' from the zip' : ' one by one'}${meta.images ? `, ${meta.images} images listed` : ''}`
+      ? `${meta.read} of ${meta.files} task files read from the zip${meta.images ? `, ${meta.images} images listed` : ''}`
       : `${meta.files} task files listed`;
     const same = data.content.files.filter((f) => f.sameAs).map((f) => `\n${f.path} shows the same text as ${f.sameAs}.`).join('');
     const absent = data.content.files.filter((f) => f.note).map((f) => `\n${f.path}: ${f.note}.`).join('');
-    const failed = meta.zipFailed ? `\nThe zip could not be read, so the picker was used: ${meta.zipFailed}` : '';
+    const failed = meta.zipFailed ? `\nThe zip could not be downloaded, so the files are only listed: ${meta.zipFailed}.` : '';
     const proposals = meta.proposals ? `, ${meta.proposals} proposal${meta.proposals === 1 ? '' : 's'}` : '';
     return { msg: `Caught ${data.task || 'the task'}: ${files}${proposals}.${failed}${same}${absent}`, kind: data.content.question && !failed && !absent ? 'ok' : '' };
   },

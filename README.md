@@ -1976,10 +1976,12 @@ answers so far), the run details and the additional issues. With **Include each
 task file's contents** ticked (the default) it also reads the Guidelines and
 Diff tabs, and every task file from the page's **Download review files (.zip)**.
 The zip is read in the panel, and Chrome's own download of it is cancelled, so
-nothing lands in Downloads. A listed file the zip does not hold is read in
-the picker, and named in the status line if that fails too; one only the zip has is added and marked. If the zip cannot be had,
-the files are opened one by one in the picker instead, and the status line says
-so and why.
+nothing lands in Downloads. The zip is the
+only source: no file is opened one by one. A listed file the zip does not hold
+is named in the status line, and one only the zip has is added and marked. A
+download that fails is tried once more. After that, or on a page without the
+button, the files are only listed and the status line says why. The auto review
+then stops before anything is reviewed.
 
 ```json
 "answers": {
@@ -2139,9 +2141,9 @@ and [panel/ale-blind.js](panel/ale-blind.js).
 guidance, the answers so far and, with **Include each task file's contents**
 ticked (the default), every file, from the page's **Download review files
 (.zip)**, read in the panel as for ALE_final_review: nothing lands in Downloads,
-a listed file the zip lacks is read in the picker, and one only the zip has is
-marked. On a page without that button, or if the download fails (the status line
-says why), every file is opened in the picker in turn. A file that shows the
+a listed file the zip lacks is named, and one only the zip has is marked. No
+file is opened one by one: without the zip the files are only listed, the status
+line says why, and the auto review stops. A file that shows the
 same text as another is named as such.
 
 ```json
@@ -2273,8 +2275,8 @@ classic scripts sharing one global scope:
 | [telemanus-openended.js](content/telemanus-openended.js) | Telemanus Open-ended: the entries (taxonomy segments, question, correct answer, variants with Add choice, timestamps, grading note and override), its three Run buttons, and its fill |
 | [tbscience.js](content/tbscience.js) | TB Science: the task name, status and task files, the findings (title, text, evidence, review), Missing issues, the Recommended fix, writing into contenteditables, highlights, 👍 Checked, done, and its fill; for the auto review, the page's state, its zip and its task links, as commands |
 | [tbscience-blind.js](content/tbscience-blind.js) | TB Science Blind: the four steps — task files, the axes and their routing, issues, step 3's quick check and finding cards read by the answers they offer, step 4 — and its fill; Submit blind review, Mark task done, the zip and the task list, as commands |
-| [ale.js](content/ale.js) | ALE_final_review: the task files' zip, or the files read through the picker, the Guidelines and Diff tabs, the issues and Additional issues, and its fill; the page's state, an image and the Submit review report, as commands |
-| [ale-blind.js](content/ale-blind.js) | ALE_blind_review: the question, the task files read through the picker, the assessment form and its fill; it uses ale.js's text reading and dialog check |
+| [ale.js](content/ale.js) | ALE_final_review: the task files' names and their zip, the Guidelines and Diff tabs, the issues and Additional issues, and its fill; the page's state, an image and the Submit review report, as commands |
+| [ale-blind.js](content/ale-blind.js) | ALE_blind_review: the question, the task files' names and their zip, the assessment form and its fill; it uses ale.js's text reading and dialog check |
 | [telemanus-review.js](content/telemanus-review.js) | Telemanus's Review stage: the Review Decision group — the verdict, the notes box that follows it, the review time — read on a catch and written by the Reviewer tab's fill |
 | [main.js](content/main.js) | which project a page is, and the messages from the panel, looked up in `PAGE_PROJECTS` |
 
