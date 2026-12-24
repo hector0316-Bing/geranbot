@@ -46,6 +46,9 @@ const ALEA_IMAGES = 40;            // most images fetched off the page
 const ALEA_IMAGE_BYTES = 3500000;  // each, under the API's limit once in base64
 const ALEA_DRAFTS = 5;             // the writer's draft and four corrections
 const ALEA_SENTENCE = 20;          // the most words in a sentence
+// The most words in each box of an added issue. The page shows the whole of
+// "What goes wrong?", title and problem, as the issue's heading.
+const ALEA_WORDS = { title: 12, problem: 45, fix: 50, effect: 25, reason: 35, high_where: 35, high_change: 35 };
 
 let aleRun = null;     // { tabId, abort, log } while it runs
 let aleFolder = null;  // the workspace's handle
@@ -511,7 +514,8 @@ The reviewer's own voice rules follow. They govern every word.
 - reason: for every issue and every additional one, the page's box "Why did you choose this?". One short reason for the decision, in one to three sentences, with a file, a rule or an example. For Ask an expert it says instead what was checked, what is still unclear and which files or tests to look at.
 - high_where and high_change: for every High, issue or additional, the page's boxes "Where can we check it?" and "How would the score change?". From high.where and high.score_change, one to three sentences each. Name the run and step, or the input and the check. Never add a number the facts do not give. Null for any other severity.
 - fix says what to change; effect says what that improves. Never the same text in both. These two, and every text for the page, are shown as plain text, so use no backticks in them.
-- additional: each goes into the page's New issue form. title is the first line of its box "What goes wrong?": one short sentence naming the problem, ending in a full stop. problem is the rest of that box: name the file and its lines in a sentence, as "tests/scoring.py line 94 compares raw text", then say what goes wrong, with an example. Do not repeat the title. fix answers "Describe the smallest change that fixes this issue". effect answers "What would the agent or author see change?".
+- additional: each goes into the page's New issue form. title is the first line of its box "What goes wrong?": one short sentence naming the problem, ending in a full stop. problem is the rest of that box: name the file and its lines in a sentence, as "tests/scoring.py line 94 compares raw text", then say what goes wrong, with one example. Do not repeat the title. fix answers "Describe the smallest change that fixes this issue". effect answers "What would the agent or author see change?".
+- Length of an additional issue: the page shows title and problem together as one heading, so keep them short and clear. At most ${ALEA_WORDS.title} words for title, ${ALEA_WORDS.problem} for problem in two or three sentences, ${ALEA_WORDS.fix} for fix, ${ALEA_WORDS.effect} for effect, and ${ALEA_WORDS.reason} each for reason, high_where and high_change. Give the one point that matters most and its single strongest example. Leave out lists, further cases, side findings and how a score was worked out. Shorten by dropping detail, not by squeezing it in.
 - result: one or two sentences giving the recommendation (Essential, fix before using the task; Helpful, it could ship without these changes; Hold, something still needs checking) and why.
 - hold_check: for Hold, the answer to "What should we check?", with the files to look at. Null otherwise.
 
@@ -563,8 +567,9 @@ const ALEA_VOICE = [[/\S*\s?—\s?\S*/, 'em dash'], [/\S*\s?[–‒―]\s?\S*/, 
   [/\bnot (just|only)\b[^.]*\bbut\b/i, '"not just X but Y"']];
 
 // The sentences over the limit. A code span counts as the words in it.
+const aleaWords = (text) => String(text || '').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 const aleaLongSentences = (text) => text.split(/\n+|(?<=[.?!]["')`]?)\s+/)
-  .map((s) => ({ s: s.trim(), n: s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length }))
+  .map((s) => ({ s: s.trim(), n: aleaWords(s) }))
   .filter((x) => x.n > ALEA_SENTENCE);
 
 function aleaCheckWriting(w, review, content) {
@@ -600,6 +605,13 @@ function aleaCheckWriting(w, review, content) {
     if (file && !String(x.problem).includes(file)) bad.push(`additional ${i + 1} problem: name the file, ${review.additional[i].where}, in a sentence; the form has no box for it`);
   });
   (w.additional || []).forEach((x, i) => { for (const k of ['title', 'problem', 'fix', 'effect']) texts.push([`additional ${i + 1} ${k}`, x[k]]); if (review.additional[i]) asked(`additional ${i + 1}`, review.additional[i], x); });
+  (w.additional || []).forEach((x, i) => {
+    for (const [k, most] of Object.entries(ALEA_WORDS)) {
+      const n = aleaWords(x[k]);
+      if (n > most) bad.push(`additional ${i + 1} ${k}: ${n} words, over ${most}; keep the main point and drop the rest`);
+    }
+    if (/^\s*([-*]|\d+[.)])\s/m.test(x.problem || '')) bad.push(`additional ${i + 1} problem: no list, one example is enough`);
+  });
   for (const [where, text] of texts) {
     if (!String(text || '').trim()) { bad.push(`${where} is empty`); continue; }
     if (/`/.test(text) && !/description|result/.test(where)) bad.push(`${where}: no backticks, the page shows them as they are`);

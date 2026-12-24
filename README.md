@@ -2069,6 +2069,12 @@ while you work in another: the reading, the review, the wait, the fill and the
 submit. For the length of the run the page and the panel each hold a lock, so
 that Chrome does not freeze them, and the service worker keeps the time. Closing the tab, or the panel, ends the run.
 
+**The length of an added issue.** The page shows the whole of **What goes
+wrong?** as the issue's heading, so each box has a limit: 12 words for the
+opening sentence and 45 for the rest of the problem, with no list, 50 for the
+fix, 25 for what it improves, and 35 each for the reason and a High's two
+answers. A longer draft goes back to the writer, as with the voice check.
+
 **The voice check.** Every text for the page and the review file must pass
 before anything is filled: no em or en dash, no hyphen used as a dash, no colon,
 no semicolon, no sentence over 20 words, no bold, and none of CLAUDE.md's stock
