@@ -2101,6 +2101,33 @@ site?" box cannot be reached by an extension.
 is on the fix as revised), anything else the report asks, and
 the check-in after a claim. This project has no blank-space clicks between fields.
 
+### Q&A
+
+For a client's questions about a review that is done. ALE_blind_review has the
+same tab. Its code is in [panel/ale-qa.js](panel/ale-qa.js). Open the reviewed
+task, paste the client's message, one question or several, and press **Write the
+answer**. The workspace folder and the API key are the Auto review tab's.
+
+1. The review is read off the page, and from the workspace: `reviews/`, the
+   newest record in `auto_reviews/` and earlier answers to the client. Where
+   they differ, the page counts.
+2. The task files are taken from the workspace, from the unpacked folder or else
+   the zip beside it. They are downloaded only if they are not there, and are
+   then saved as the auto review saves them.
+3. The review model checks each question in the files. If the review was wrong on
+   it, it says so. Nothing is run.
+4. A Sonnet writes the reply in the first person, under the workspace's voice
+   rules. A greeting, thanks, praise for the question, a help desk phrase or a
+   sentence over 20 words sends it back. The review model then compares it with
+   the facts. At most four corrections are made.
+5. The reply is shown under the box: click it to copy. What is for you alone is
+   listed below it: whether files were downloaded, a mistake found in the review,
+   what to check before sending. Question and answer are added to
+   `reviews/<task>_qa.md`.
+
+Nothing is changed on the page or sent to the client. If no finished review is
+found, it says so and writes no answer.
+
 ## ALE_blind_review tasks
 
 An "Expert investigation" on the ALE Expert review site: one question about one
@@ -2277,6 +2304,7 @@ classic scripts sharing one global scope:
 | [tbscience-blind-auto.js](panel/tbscience-blind-auto.js) | TB Science Blind's auto review: the workspace, the zip into task/<name>/files/, steps 1 and 2 then step 3 through the Claude API, the voice gate at the workspace's limit, notes.md, blind_review.md and findings.md, Submit blind review and Mark task done, for one task or in a loop |
 | [ale-auto.js](panel/ale-auto.js) | ALE_final_review's auto review: the workspace, the files saved, the review and the writing through the Claude API, the voice rules, reviews/<task>.md, then the fill, up to the final report |
 | [ale-blind-auto.js](panel/ale-blind-auto.js) | ALE_blind_review's auto review: the workspace, the files saved, the review and the writing through the Claude API, the voice gate, the form in reviews/, then the fill |
+| [ale-qa.js](panel/ale-qa.js) | the Q&A tab of both ALE projects: the review and the task files already in the workspace, the answer found and written through the Claude API, its voice check, reviews/<task>_qa.md |
 
 To add a project: a `content/<name>.js` that registers a reader (and a filler,
 if it has one) in `PAGE_PROJECTS`, a `panel/<name>.js` that registers its

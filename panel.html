@@ -51,6 +51,9 @@
               aria-selected="true" aria-controls="viewCatch">Catch</button>
       <button id="tabInput" class="tab not-terminus" type="button" role="tab"
               aria-selected="false" aria-controls="viewInput">Input</button>
+      <!-- The two ALE projects: the client's questions about a finished review. -->
+      <button id="tabQa" class="tab only-qa" type="button" role="tab"
+              aria-selected="false" aria-controls="viewQa">Q&amp;A</button>
       <!-- Suite Life's Reviewer stage, TB Science, TB Science Blind and the two ALE projects: the whole review, done for you. -->
       <button id="tabAuto" class="tab only-auto" type="button" role="tab"
               aria-selected="false" aria-controls="viewAuto">Auto review</button>
@@ -900,6 +903,37 @@
     </div>
   </section>
 
+  <!-- The client's questions about a finished ALE review, and the reply to copy. -->
+  <section id="viewQa" class="view" role="tabpanel" aria-labelledby="tabQa" hidden>
+    <div class="auto-head">
+      <label class="auto-title" for="qaQuestion">Questions from the client</label>
+      <button id="qaFolder" class="link" type="button"
+              title="The same workspace the Auto review tab uses. The task files and the saved review are read from it.">Workspace folder…</button>
+      <span id="qaAleFolder" class="auto-folder only-ale">no folder chosen</span>
+      <span id="qaAlbFolder" class="auto-folder only-alb">no folder chosen</span>
+    </div>
+    <textarea id="qaQuestion" placeholder="Paste the client's message here, with one question or several."></textarea>
+    <p class="hint">Open the reviewed task in this tab first. The answer comes from its review and its
+      task files. Files already in the workspace are used as they are, and downloaded only if they are missing.</p>
+    <button id="qaStart" class="primary auto-start" type="button">Write the answer</button>
+    <div id="qaRunBox" class="auto-run" role="status" hidden>
+      <span class="auto-spin" aria-hidden="true"></span>
+      <span id="qaRunText" class="auto-run-text"></span>
+      <span id="qaRunTime" class="auto-run-time"></span>
+    </div>
+    <div class="part" id="qaAnswerPart" role="button" tabindex="0" title="Click to copy the answer" hidden>
+      <div class="part-head">
+        <span id="qaAbout">Answer</span>
+        <span class="copy-icon" aria-hidden="true">
+            <svg class="icon-copy" width="13" height="13" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"></path></svg>
+            <svg class="icon-check" width="13" height="13" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"></path></svg>
+          </span>
+      </div>
+      <pre class="part-body" id="qaAnswer"></pre>
+    </div>
+    <p id="qaNotes" class="hint" hidden></p>
+  </section>
+
   <div class="bottom">
     <p id="status" class="status"></p>
   </div>
@@ -941,4 +975,6 @@
 <script src="panel/ale-auto.js"></script>
 <!-- After ale-auto.js: it shares its image reading and sentence checks. -->
 <script src="panel/ale-blind-auto.js"></script>
+<!-- Last: it answers from what the two ALE auto reviews keep. -->
+<script src="panel/ale-qa.js"></script>
 </html>

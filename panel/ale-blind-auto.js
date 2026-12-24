@@ -102,7 +102,7 @@ function albaShowEnd(kind, text) {
 /* ---------- the workspace ---------- */
 
 function albaShowFolder() {
-  $('albAutoFolderName').textContent = albFolder ? `${albFolder.name}/reviews` : 'no folder chosen';
+  $('albAutoFolderName').textContent = $('qaAlbFolder').textContent = albFolder ? `${albFolder.name}/reviews` : 'no folder chosen';
 }
 
 async function albaDir(parts, create) {
@@ -214,15 +214,15 @@ async function albaCatch() {
 
 // task/<name>/, laid out as the workspace's own task/ is. CLAUDE.md wants the
 // files there left unedited, so one already there is never written over.
-async function albaSaveFiles(dir, data, files, zip) {
+async function albaSaveFiles(dir, data, files, zip, log = albaLog) {
   const c = data.content;
   if (zip) {
     const parts = `${dir}.zip`.split('/');
     const name = parts.pop();
     let there = null;
     try { there = await (await (await albaDir(parts, false)).getFileHandle(name)).getFile(); } catch { /* not there yet */ }
-    if (!there) { await albaWrite(`${dir}.zip`, zip); albaLog(`Saved ${dir}.zip (${Math.ceil(zip.length / 1024)} KB).`); }
-    else if (there.size !== zip.length) albaLog(`${dir}.zip is there already with another size, and was left alone. The review reads the one just downloaded.`);
+    if (!there) { await albaWrite(`${dir}.zip`, zip); log(`Saved ${dir}.zip (${Math.ceil(zip.length / 1024)} KB).`); }
+    else if (there.size !== zip.length) log(`${dir}.zip is there already with another size, and was left alone. The review reads the one just downloaded.`);
   }
   const all = [
     { path: 'task.md', text: `# ${c.task}\n\n${[c.line, c.about].filter(Boolean).join(' · ')}\n\n## ${c.question || 'Question'}\n\n${c.brief}\n${
@@ -239,8 +239,8 @@ async function albaSaveFiles(dir, data, files, zip) {
     if (there === null) { await albaWrite(`${dir}/${f.path}`, f.bytes || f.text); written++; } else if (f.text !== null
       && there.replace(/\r\n?/g, '\n').trimEnd() !== f.text.replace(/\r\n?/g, '\n').trimEnd()) differ.push(f.path);
   }
-  albaLog(`Saved ${written} file${written === 1 ? '' : 's'} into ${dir}/${written < all.length ? '; the rest were there already' : ''}.`);
-  if (differ.length) albaLog(`Not the same as the copy already in ${dir}/, which was left alone (the review reads the page's): ${differ.join(', ')}.`);
+  log(`Saved ${written} file${written === 1 ? '' : 's'} into ${dir}/${written < all.length ? '; the rest were there already' : ''}.`);
+  if (differ.length) log(`Not the same as the copy already in ${dir}/, which was left alone (the review reads the page's): ${differ.join(', ')}.`);
 }
 
 /* ---------- the review ---------- */
@@ -479,7 +479,7 @@ function albaCheckWriting(w, review, files) {
 
 // "Then check the result against the facts, since a rewrite can change
 // meaning": what the text says that the facts do not, by the review model.
-async function albaCompare(cfg, facts, w, usage) {
+async function albaCompare(cfg, facts, w, usage, signal = albRun.abort.signal) {
   const msg = await slaClaude(cfg, {
     model: cfg.TB_REVIEW_MODEL,
     max_tokens: 8000,
@@ -490,7 +490,7 @@ async function albaCompare(cfg, facts, w, usage) {
       input_schema: { type: 'object', properties: { differences: { type: 'array', items: { type: 'string', description: 'Which text, what it says, and what the facts say.' } } }, required: ['differences'] }
     }],
     messages: [{ role: 'user', content: `<facts>\n${JSON.stringify(facts, null, 2)}\n</facts>\n\n<text>\n${JSON.stringify(w, null, 2)}\n</text>\n\nCompare them, and call report.` }]
-  }, albRun.abort.signal);
+  }, signal);
   slaCount(usage, msg.usage);
   const call = msg.content?.find((b) => b.type === 'tool_use');
   return Array.isArray(call?.input?.differences) ? call.input.differences : null;

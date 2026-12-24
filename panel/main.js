@@ -63,7 +63,7 @@ function showBusy(on, text) {
    Catching and filling are separate jobs, and each view owns the full height,
    so the open tab is the only thing that scrolls. */
 
-const TABS = [['tabCatch', 'viewCatch'], ['tabInput', 'viewInput'], ['tabAuto', 'viewAuto']];
+const TABS = [['tabCatch', 'viewCatch'], ['tabInput', 'viewInput'], ['tabQa', 'viewQa'], ['tabAuto', 'viewAuto']];
 
 function showTab(which) {
   // A project with nothing to type in has no Input tab to be on.
@@ -71,6 +71,8 @@ function showTab(which) {
   // The auto review belongs to Suite Life's Reviewer stage, TB Science, TB Science Blind and the two ALE projects.
   if (which === 'tabAuto' && !(project === 'suitelife' && slStage() === 'review')
     && project !== 'tbscience' && project !== 'tbblind' && project !== 'ale' && project !== 'aleblind') which = 'tabCatch';
+  // The client's questions are the two ALE projects'.
+  if (which === 'tabQa' && project !== 'ale' && project !== 'aleblind') which = 'tabCatch';
   for (const [tabId, viewId] of TABS) {
     const on = tabId === which;
     $(tabId).setAttribute('aria-selected', String(on));
@@ -404,7 +406,7 @@ catchBtn.addEventListener('click', async () => {
 
 /* ---------- type into page ---------- */
 
-// An auto review going in this panel (Suite Life, TB Science, TB Science
+// An auto review, or an answer to the client, going in this panel (Suite Life, TB Science, TB Science
 // Blind, either ALE) keeps Catch to itself, whatever the page's own fill is doing.
 // (Their scripts load after this one, hence typeof.)
 function autoRunning() {
@@ -412,7 +414,8 @@ function autoRunning() {
     || (typeof tbaRun !== 'undefined' && tbaRun)
     || (typeof tbbaRun !== 'undefined' && tbbaRun)
     || (typeof aleRun !== 'undefined' && aleRun)
-    || (typeof albRun !== 'undefined' && albRun));
+    || (typeof albRun !== 'undefined' && albRun)
+    || (typeof qaRun !== 'undefined' && qaRun));
 }
 
 function setRunning(on) {

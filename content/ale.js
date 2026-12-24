@@ -36,6 +36,10 @@ function isAlePage() {
     && !!document.querySelector('[data-do="submit"], #newPair');
 }
 
+// A review that has gone in may have lost its buttons. It can still be read,
+// though nothing else here takes it for a task to work on.
+const aleReadable = () => isAlePage() || (!!document.querySelector('#items') && !!document.querySelector('#materials') && !document.querySelector('#tasks'));
+
 /* ---------- reading text ---------- */
 
 // The lines of a code block. The page gives each its own span.line, with no
@@ -77,6 +81,31 @@ function aleText(el) {
   };
   walk(el);
   return out.split('\n').map((l) => l.replace(/\s+$/, '').replace(/ \|$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// A task's page as the reviewer sees it, for the Q&A tab: every word of it but
+// the task files, with what is chosen and written in its fields. How a page
+// looks once its review is in has not been seen, so nothing is taken for granted.
+function aleSeen({ task, number }, skip) {
+  const page = document.querySelector('#page') || document.body;
+  const copy = page.cloneNode(true);
+  const now = Array.from(page.querySelectorAll('select, textarea, input, button'));
+  for (const [i, el] of Array.from(copy.querySelectorAll('select, textarea, input, button')).entries()) {
+    const live = now[i];
+    let says = '';
+    if (live.tagName === 'BUTTON') says = live.getAttribute('aria-pressed') === 'true' ? oneLine(live.textContent) : '';
+    else if (/^(checkbox|radio)$/.test(live.type)) says = live.checked ? 'ticked' : '';
+    else if (live.tagName === 'SELECT') says = live.value ? oneLine(live.selectedOptions[0]?.textContent) : '';
+    else if (!/^(hidden|password|file)$/.test(live.type)) says = live.value.trim();
+    el.replaceWith(says ? ` [${says}] ` : ' ');
+  }
+  copy.querySelectorAll(`${skip}, dialog, [hidden]`).forEach((x) => x.remove());
+  const at = location.pathname.match(/\/(?:review|investigate)\/(\d+)/)?.[1] || null;
+  return {
+    onTask: !!at || !!task, url: location.href, number: number || at,
+    task: task || oneLine(page.querySelector('h1')?.textContent) || null,
+    text: aleText(copy).slice(0, 80000)
+  };
 }
 
 /* ---------- reading an issue ---------- */
@@ -406,7 +435,7 @@ function aleHead() {
 }
 
 async function readAle(options = {}) {
-  if (!isAlePage()) throw new Error('No issues or task files on this page. Open an ALE task first (this may be the dashboard).');
+  if (!aleReadable()) throw new Error('No issues or task files on this page. Open an ALE task first (this may be the dashboard).');
   const withContents = options.includeContents !== false;
   const head = aleHead();
 
@@ -432,7 +461,7 @@ async function readAle(options = {}) {
   }
 
   const runs = document.querySelector('#runs');
-  if (runs && !runs.open && withContents) {
+  if (runs && !runs.open && (withContents || options.runs)) {
     runs.open = true; // its body is drawn only once it is opened
     await until(() => document.querySelector('#runbody')?.childNodes.length, { timeout: 2500 });
     await wait(settleMs);
@@ -1121,7 +1150,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), image: aleImage, zip: aleZip, files: aleFiles, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, tasks: async (a) => aleTasks(a), open: async (a) => aleOpenTask(a), claimPrompt: async () => aleClaimPrompt(), dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
+  commands: { state: async () => aleState(), seen: async () => aleSeen(aleHead(), '#materials'), image: aleImage, zip: aleZip, files: aleFiles, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, tasks: async (a) => aleTasks(a), open: async (a) => aleOpenTask(a), claimPrompt: async () => aleClaimPrompt(), dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

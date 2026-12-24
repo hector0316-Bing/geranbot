@@ -166,6 +166,19 @@ function renderAle(c) {
 
 $('aleFiles').addEventListener('change', () => save());
 
+/* ---------- the Q&A tab's reply, as panel/ale-qa.js writes it ---------- */
+
+let qaReply = null; // { about, text, notes }
+
+function qaShowReply(reply) {
+  qaReply = reply;
+  $('qaAnswerPart').hidden = !reply;
+  $('qaAbout').textContent = reply ? `Answer · ${reply.about}` : 'Answer';
+  $('qaAnswer').textContent = reply?.text || '';
+  $('qaNotes').hidden = !reply?.notes.length;
+  $('qaNotes').textContent = (reply?.notes || []).map((x) => `- ${x}`).join('\n');
+}
+
 PROJECTS.ale = {
   name: 'ALE_final_review',
   catch: 'Catch task',
@@ -222,6 +235,11 @@ out or null is left alone on the page.`,
   },
 
   badge: (res) => (res.ale ? `${res.ale.task || 'task'} · ${res.ale.done} of ${res.ale.issues} answered` : 'no ALE task on this page'),
-  saveState: () => ({ aleFiles: $('aleFiles').checked }),
-  loadState(s) { $('aleFiles').checked = s.aleFiles !== false; }
+  // The Q&A tab is one for both ALE projects, and so is kept here.
+  saveState: () => ({ aleFiles: $('aleFiles').checked, qaQuestion: $('qaQuestion').value, qaReply: qaReply }),
+  loadState(s) {
+    $('aleFiles').checked = s.aleFiles !== false;
+    $('qaQuestion').value = s.qaQuestion || '';
+    qaShowReply(s.qaReply || null);
+  }
 };

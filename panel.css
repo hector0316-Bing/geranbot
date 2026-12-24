@@ -562,6 +562,8 @@ body:not([data-project="aleblind"]) .only-alb,
 /* The Auto review tab: Suite Life's Reviewer stage, TB Science, TB Science Blind and the two ALE projects. */
 body:not([data-project="suitelife"]):not([data-project="tbscience"]):not([data-project="tbblind"]):not([data-project="ale"]):not([data-project="aleblind"]) .only-auto,
 body[data-project="suitelife"]:not([data-sl-stage="review"]) .only-auto,
+/* The Q&A tab: the two ALE projects. */
+body:not([data-project="ale"]):not([data-project="aleblind"]) .only-qa,
 /* Suite Life's two tabs, Submission and Reviewer, each show their own. */
 body[data-sl-stage="review"] .only-sl-submission,
 body:not([data-sl-stage="review"]) .only-sl-review,
@@ -793,6 +795,12 @@ button.tab[aria-selected="true"].auto-running::after { background: var(--accent-
   color: var(--fg);
   font: inherit;
 }
+
+/* The Q&A tab: the client's message, then the reply to copy. */
+#qaQuestion { height: 130px; font: inherit; }
+#qaAnswerPart { margin-top: 10px; }
+#qaAnswer { font: inherit; line-height: 1.5; }
+#qaNotes { margin-top: 8px; white-space: pre-wrap; }
 
 /* The ALE auto reviews: shown while the page waits to be filled. */
 .auto-look { flex: none; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }

@@ -121,7 +121,7 @@ function aleaShowEnd(kind, text) {
 /* ---------- the workspace ---------- */
 
 function aleaShowFolder() {
-  $('aleAutoFolderName').textContent = aleFolder ? `${aleFolder.name}/reviews` : 'no folder chosen';
+  $('aleAutoFolderName').textContent = $('qaAleFolder').textContent = aleFolder ? `${aleFolder.name}/reviews` : 'no folder chosen';
 }
 
 async function aleaDir(parts, create) {
@@ -275,12 +275,12 @@ async function aleaCatch() {
 // tasks/<task>.zip as it was received, and tasks/<task>/ from it - or from the
 // picker's files without one. CLAUDE.md wants the originals kept as they are:
 // what is already there is left alone, and said so when it differs now.
-async function aleaSaveFiles(name, files, zip) {
+async function aleaSaveFiles(name, files, zip, log = aleaLog) {
   const dir = `tasks/${name}`;
   if (zip) {
     const there = await aleaFile(`${dir}.zip`);
-    if (!there) { await aleaWrite(`${dir}.zip`, zip); aleaLog(`Saved ${dir}.zip (${Math.round(zip.length / 1024)} KB).`); }
-    else if (there.size !== zip.length) aleaLog(`${dir}.zip is there already with another size, and was left alone. The review reads the one just downloaded.`);
+    if (!there) { await aleaWrite(`${dir}.zip`, zip); log(`Saved ${dir}.zip (${Math.round(zip.length / 1024)} KB).`); }
+    else if (there.size !== zip.length) log(`${dir}.zip is there already with another size, and was left alone. The review reads the one just downloaded.`);
   }
   let written = 0;
   const differ = [];
@@ -292,8 +292,8 @@ async function aleaSaveFiles(name, files, zip) {
     if (there === null) { await aleaWrite(path, f.bytes || f.text); written++; } else if (f.text !== null
       && there.replace(/\r\n?/g, '\n').trimEnd() !== f.text.replace(/\r\n?/g, '\n').trimEnd()) differ.push(f.path);
   }
-  aleaLog(`Saved ${written} file${written === 1 ? '' : 's'} into ${dir}/${written < files.length ? '; the rest were there already or could not be read' : ''}.`);
-  if (differ.length) aleaLog(`Not the same as the copy already in ${dir}/, which was left alone (the review reads the page's): ${differ.join(', ')}.`);
+  log(`Saved ${written} file${written === 1 ? '' : 's'} into ${dir}/${written < files.length ? '; the rest were there already or could not be read' : ''}.`);
+  if (differ.length) log(`Not the same as the copy already in ${dir}/, which was left alone (the review reads the page's): ${differ.join(', ')}.`);
 }
 
 /* ---------- the review ---------- */

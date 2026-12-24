@@ -18,7 +18,7 @@
    presses Return to pool, or answers "Still working on this question?", which
    only the reviewer can.
 
-   Needs core.js, and ale.js for aleText, aleCode, aleOption, aleDialog,
+   Needs core.js, and ale.js for aleSeen, aleText, aleCode, aleOption, aleDialog,
    aleReportChoices, aleDashboard, aleBare, aleClaimPrompt, aleBase64, aleZipFrom and
    aleHold. */
 
@@ -614,7 +614,7 @@ PAGE_PROJECTS.aleblind = {
   detect: () => (isAlbPage() ? 'its question and assessment form' : null),
   read: readAlb,
   apply: applyAlb,
-  commands: { state: async () => albState(), image: albImage, zip: async ({ press = false } = {}) => aleZipFrom(albZipButton, press), files: albFilesAt, bytes: ({ url }) => aleBase64(url), submit: albSubmit, tasks: async (a) => albTasks(a), open: async (a) => albOpenTask(a), claim: async (a) => albClaim(a), dashboard: async () => albGoDashboard(), dialog: aleDialog, hold: async (a) => aleHold(a) },
+  commands: { state: async () => albState(), seen: async () => aleSeen(isAlbPage() ? albHead() : {}, '#inv-view'), image: albImage, zip: async ({ press = false } = {}) => aleZipFrom(albZipButton, press), files: albFilesAt, bytes: ({ url }) => aleBase64(url), submit: albSubmit, tasks: async (a) => albTasks(a), open: async (a) => albOpenTask(a), claim: async (a) => albClaim(a), dashboard: async () => albGoDashboard(), dialog: aleDialog, hold: async (a) => aleHold(a) },
   ping: () => {
     const s = albState();
     return { aleblind: s.aleblind ? { task: s.task, number: s.number, answered: s.complete } : null };
