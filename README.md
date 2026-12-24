@@ -1978,7 +1978,10 @@ Diff tabs, and every task file from the page's **Download review files (.zip)**.
 The zip is read in the panel, and Chrome's own download of it is cancelled, so
 nothing lands in Downloads. The zip is the
 only source: no file is opened one by one. A listed file the zip does not hold
-is named in the status line, and one only the zip has is added and marked. A
+is named in the status line, and one only the zip has is added and marked. The
+page makes the zip before its download starts, which takes a while with many or
+large files: it is waited on for as long as the page shows signs of work (45
+minutes at most, 5 without any sign), and the panel says how long it has been. A
 download that fails is tried once more. After that, or on a page without the
 button, the files are only listed and the status line says why. The auto review
 then stops before anything is reviewed.
@@ -2025,7 +2028,8 @@ the `TB_` settings are the ones TB-Science_final_review uses. Its code is in
 [panel/ale-auto.js](panel/ale-auto.js).
 
 1. The page is caught, every file and image with it. The zip is kept as
-   `tasks/<task>.zip` and unpacked into `tasks/<task>/`; what is already there
+   `tasks/ALE-<number>-review-files.zip`, the site's own name for it with the
+   number that ends the task's address, and unpacked into the folder of that name; what is already there
    is left alone.
 2. The review model reads the files, runs the four checks and judges each
    issue and fix. Nothing is run, and the text says so.
@@ -2114,7 +2118,9 @@ answer**. The workspace folder and the API key are the Auto review tab's.
    newest record in `auto_reviews/` and earlier answers to the client. Where
    they differ, the page counts.
 2. The task files are taken from the workspace, from the unpacked folder or else
-   the zip beside it. They are downloaded only if they are not there, and are
+   the zip beside it, one you put there yourself included
+   (`ALE-<number>-review-files.zip`). Those kept under the task's name by an
+   earlier version are still found. They are downloaded only if they are not there, and are
    then saved as the auto review saves them.
 3. The review model checks each question in the files. If the review was wrong on
    it, it says so. Nothing is run.
@@ -2184,9 +2190,9 @@ For the task open in the tab. **Workspace folder…** is the folder holding `CLA
 run. The key and the `TB_` settings are shared with the other auto reviews. Its
 code is in [panel/ale-blind-auto.js](panel/ale-blind-auto.js).
 
-1. The page is caught. The question goes into `task/<number>_<task>/task.md` and
+1. The page is caught. The question goes into `task/ALE-<number>-review-files/task.md` and
    the files into its `assets/`; a file already there is left alone. The zip is
-   kept beside it as `task/<number>_<task>.zip`.
+   kept beside it as `task/ALE-<number>-review-files.zip`.
 2. The review model reads the files and hands over a decision, a severity and
    facts, and a decision with its grounds for each proposal, judged on its own
    against the instructions. Nothing is run, and the text says what comes from reading.

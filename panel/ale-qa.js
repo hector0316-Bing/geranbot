@@ -30,16 +30,16 @@ let qaRun = null; // { tabId, project, abort, step, notes } while it runs
 const QA_OF = {
   ale: {
     folder: () => aleFolder, pick: 'aleAutoFolder', config: aleaConfig, docs: aleaDocs, dir: aleaDir, write: aleaWrite, read: aleaReadText,
-    name: (s) => tbaSafe(s.task), base: (name) => `tasks/${name}`, files: '',
-    add: aleAddFiles, save: (name, data, files, zip) => aleaSaveFiles(name, files, zip, qaNote),
+    name: (s) => tbaSafe(s.task), root: 'tasks',
+    add: aleAddFiles, save: (dir, data, files, zip) => aleaSaveFiles(dir, files, zip, qaNote),
     page: (data) => renderAle({ ...data.content, withContents: false }),
     rules: (docs) => slaSection(docs.claude, 'Writing review descriptions: always use Sonnet') || docs.claude,
     voice: ALEA_VOICE, quoted: true
   },
   aleblind: {
     folder: () => albFolder, pick: 'albAutoFolder', config: albaConfig, docs: albaDocs, dir: albaDir, write: albaWrite, read: albaReadText,
-    name: (s) => tbaSafe(`${s.number ? `${s.number}_` : ''}${s.task}`), base: (name) => `task/${name}`, files: '/assets',
-    add: albAddFiles, save: (name, data, files, zip) => albaSaveFiles(`task/${name}`, data, files, zip, qaNote),
+    name: (s) => tbaSafe(`${s.number ? `${s.number}_` : ''}${s.task}`), root: 'task',
+    add: albAddFiles, save: (dir, data, files, zip) => albaSaveFiles(`task/${dir}`, data, files, zip, qaNote),
     page: (data) => renderAlb({ ...data.content, withContents: false }, data.answers),
     rules: (docs) => slaSection(docs.claude, 'Voice gate') || docs.claude,
     voice: ALBA_VOICE, quoted: false
@@ -125,21 +125,23 @@ async function qaDownload(w, name, seen) {
   const { tabId, project, abort } = qaRun;
   const { data, meta } = await send({ type: 'EXTRACT', options: { project, includeContents: true } }, tabId);
   if (w.name(data.content) !== name) throw new Error(`The tab no longer shows ${seen.task}.`);
-  const zip = await w.add(data, meta, tabId, abort.signal);
+  const zip = await w.add(data, meta, tabId, abort.signal, (text) => { qaRun.step.text = text; qaRender(); });
   qaCheckStop();
   if (!zip) { qaNote(`The review files could not be downloaded: ${meta.zipFailed}.`); return []; }
   const files = data.content.files.map((f) => ({ path: f.path, size: f.text?.length ?? null, text: f.text ?? null, note: f.note, extra: f.extra, image: null }));
   aleaTakeBytes(files, zip);
   for (const f of files) f.there = f.text !== null || !!f.bytes;
-  if (files.some((f) => f.there)) await w.save(name, data, files, zip.bytes);
+  if (files.some((f) => f.there)) await w.save(aleZipName(seen) || name, data, files, zip.bytes);
   return files;
 }
 
 // The task's files: the workspace's folder, then its zip, then the page.
 async function qaFiles(w, name, seen, listing) {
-  const base = w.base(name);
+  // Under the site's own name for them, or the task's, as they once were kept.
+  const bases = [aleZipName(seen), name].filter(Boolean).map((b) => `${w.root}/${b}`);
   const paths = (listing?.content.files || []).map((f) => f.path);
-  const files = qaMatch(paths, await qaEntries(w, base + w.files)) || [];
+  const files = [];
+  const used = [];
   // One on the disk counts even if it is too large to be read here.
   const missing = () => paths.filter((p) => !files.some((f) => f.path === p && f.there));
   const take = (more) => {
@@ -150,14 +152,21 @@ async function qaFiles(w, name, seen, listing) {
     }
   };
   let zip = null;
-  if (!files.length || missing().length) {
-    zip = qaMatch(paths, await qaZip(w, `${base}.zip`));
-    take(zip);
+  const wanting = () => !files.length || missing().length > 0;
+  for (const base of bases) {
+    if (!wanting()) break;
+    const there = qaMatch(paths, await qaEntries(w, base));
+    if (there) { take(there); used.push(`${base}/`); }
+  }
+  for (const base of bases) {
+    if (!wanting()) break;
+    const there = qaMatch(paths, await qaZip(w, `${base}.zip`));
+    if (there) { zip = there; take(there); used.push(`${base}.zip`); }
   }
   // A zip that is there has all the page could give: it is not fetched again.
   if (!files.length || (missing().length && !zip)) {
     if (listing) take(await qaDownload(w, name, seen));
-  } else qaNote(`Used the files already in ${base}${zip ? '.zip' : '/'}; nothing was downloaded.`);
+  } else qaNote(`Used the files already in ${used.join(' and ')}; nothing was downloaded.`);
   const lost = files.length ? missing() : [];
   if (lost.length) qaNote(`Not readable, so not used: ${lost.join(', ')}.`);
   if (!files.some((f) => f.text !== null)) qaNote('No task file could be read. The answer rests on the review alone.');

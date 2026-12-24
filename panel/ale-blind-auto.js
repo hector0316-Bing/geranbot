@@ -4,7 +4,7 @@
    tab:
 
    1. the page is caught with every task file and image, and saved into
-      task/<number and name>/ - a file already there is left alone. The files
+      task/ALE-<number>-review-files/ - a file already there is left alone. The files
       come from the page's zip, kept beside that folder. Without it the run
       stops: nothing is opened file by file;
    2. the review model reads the files through tools and answers the question,
@@ -87,7 +87,7 @@ async function albaTick() {
   run.pinging = true;
   try {
     const res = await send({ type: 'PING' }, run.tabId);
-    run.page = (run.onPage && res.busy && res.progress?.text) || null;
+    run.page = (run.onPage && res.busy && res.progress?.text) || run.zipping || null;
   } catch { /* the next tick asks again */ } finally { run.pinging = false; }
 }
 
@@ -189,7 +189,8 @@ async function albaCatch() {
   const run = albRun;
   const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'aleblind', includeContents: true } }, run.tabId);
   if (meta.zip) albaLog('Downloading the review files…');
-  const zip = await albAddFiles(data, meta, run.tabId, run.abort.signal);
+  const zip = await albAddFiles(data, meta, run.tabId, run.abort.signal, (text) => { run.page = run.zipping = text; });
+  run.page = run.zipping = null;
   albaCheckStop();
   if (!zip) throw new Error(`The review files could not be downloaded, so nothing was reviewed: ${meta.zipFailed}.`);
   data.caughtAt = stamp();
@@ -727,7 +728,7 @@ async function albaTask(cfg, docs) {
 
   const usage = { calls: 0, fresh: 0, written: 0, cached: 0, out: 0 };
   const name = tbaSafe(`${c.number ? `${c.number}_` : ''}${data.task}`);
-  await albaSaveFiles(`task/${name}`, data, files, zip);
+  await albaSaveFiles(`task/${aleZipName(c) || name}`, data, files, zip);
   const record = `auto_reviews/${slaFileStamp()}_${name}.json`;
   albaLog(`Reviewing with ${cfg.TB_REVIEW_MODEL}…`);
   const review = await albaAnalyse(cfg, docs, data, files, usage);

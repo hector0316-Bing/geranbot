@@ -11,8 +11,8 @@
 
 // The zip's contents put into a catch that only listed the files. A file that
 // is word for word an earlier one is named as such.
-async function albAddFiles(data, meta, tabId, signal) {
-  const zip = await aleAddFiles(data, meta, tabId, signal);
+async function albAddFiles(data, meta, tabId, signal, tell) {
+  const zip = await aleAddFiles(data, meta, tabId, signal, tell);
   if (zip) {
     const { files } = data.content;
     for (const [i, f] of files.entries()) {

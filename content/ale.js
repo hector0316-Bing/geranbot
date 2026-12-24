@@ -334,17 +334,41 @@ async function aleWithMaterials(fn) {
 const aleZipButton = () => Array.from(document.querySelectorAll('#materials a, #materials button, #materials [role="button"]'))
   .find((b) => /\bdownload\b/i.test(buttonText(b)) && /\bzip\b/i.test(buttonText(b))) || null;
 
-async function aleBase64(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`the address answered ${res.status}`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
+// An address only the page can read, handed over a part at a time: it is
+// fetched once and kept until its last part has gone.
+const ALE_PART = 12 * 1024 * 1024; // a multiple of 3, well under Chrome's 64 MB a message
+let aleZipHeld = null; // { url, blob }
+
+async function aleBytes({ url, at = 0 }) {
+  if (!at || aleZipHeld?.url !== url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`the address answered ${res.status}`);
+    aleZipHeld = { url, blob: await res.blob() };
+  }
+  const { size } = aleZipHeld.blob;
+  const bytes = new Uint8Array(await aleZipHeld.blob.slice(at, at + ALE_PART).arrayBuffer());
+  if (at + bytes.length >= size) aleZipHeld = null;
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return { size: bytes.length, base64: btoa(bin) };
+  return { size, base64: btoa(bin) };
 }
 
-// A plain link is fetched here, with the page's sign-in. Anything else is said
-// to need pressing, which starts a download for the panel to catch.
+// What the zip's button and the line beside it say, and whether the page looks
+// to be at work on it. Only its idle state has been seen.
+function aleZipState(find) {
+  const b = find();
+  const box = b?.closest('[data-review-zip]') || document.querySelector('[data-review-zip]');
+  const label = b ? buttonText(b) : '';
+  const says = oneLine(box?.querySelector('[role="status"]')?.textContent);
+  return {
+    says, label, off: !!b?.disabled,
+    busy: !!(b?.disabled || b?.getAttribute('aria-disabled') === 'true' || box?.querySelector('[aria-busy="true"]') || box?.getAttribute('aria-busy') === 'true')
+      || /\b(preparing|building|packing|zipping|collecting|gathering|fetching|loading|downloading|creating|making)\b/i.test(`${label} ${says}`)
+  };
+}
+
+// A plain link's address, for the panel to have read. Anything else needs
+// pressing, which starts a download for the panel to catch.
 async function aleZip({ press = false } = {}) {
   document.querySelector('#materials').open = true;
   await aleShowTab('Files');
@@ -357,11 +381,7 @@ async function aleZipFrom(find, press) {
   if (!b) throw new Error('The "Download review files" button cannot be pressed.');
   if (press) { b.click(); return { pressed: true }; }
   const link = b.closest('a[href]');
-  if (!link || !/^https?:$/.test(link.protocol) || link.origin !== location.origin || link.getAttribute('href').startsWith('#')) return { press: true };
-  try {
-    const got = await aleBase64(link.href);
-    return got.base64.startsWith('UEsD') ? got : { press: true }; // "PK\3": a zip
-  } catch { return { press: true }; }
+  return !link || !/^https?:$/.test(link.protocol) || link.origin !== location.origin || link.getAttribute('href').startsWith('#') ? {} : { link: link.href };
 }
 
 // The Guidelines and Diff tabs, as text.
@@ -1100,7 +1120,7 @@ PAGE_PROJECTS.ale = {
   detect: () => (isAlePage() ? 'its issues and task files' : null),
   read: readAle,
   apply: applyAle,
-  commands: { state: async () => aleState(), seen: async () => aleSeen(aleHead(), '#materials'), zip: aleZip, bytes: ({ url }) => aleBase64(url), submit: aleSubmit, tasks: async (a) => aleTasks(a), open: async (a) => aleOpenTask(a), claimPrompt: async () => aleClaimPrompt(), dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
+  commands: { state: async () => aleState(), seen: async () => aleSeen(aleHead(), '#materials'), zip: aleZip, zipState: async () => aleZipState(aleZipButton), bytes: aleBytes, submit: aleSubmit, tasks: async (a) => aleTasks(a), open: async (a) => aleOpenTask(a), claimPrompt: async () => aleClaimPrompt(), dialog: aleDialog, hold: async (a) => aleHold(a), dashboard: aleGoDashboard },
   ping: () => {
     const s = aleState();
     return { ale: s.ale ? { task: s.task, issues: s.issues, done: s.done } : null };

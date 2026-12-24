@@ -471,13 +471,18 @@ function slaFromBase64(b64) {
 //
 // Shared with ALE_final_review: `press` presses the button, `inPage` reads an
 // address only the page can (always a blob's; others when `ownPage` says so),
-// and `accept` tells the download from another that starts meanwhile.
-async function slaCatchDownload({ label, into, press, inPage, signal, ownPage = () => false, accept = () => true, timeout = 30000 }) {
+// and `accept` tells the download from another that starts meanwhile. A page
+// that takes its time to make the file is waited on by `watch`, which throws
+// once there is nothing left to wait for; without it, `timeout` decides.
+async function slaCatchDownload({ label, into, press, inPage, signal, ownPage = () => false, accept = () => true, timeout = 30000, watch = null }) {
   let onCreated;
   let onName;
   let suggest = null; // Chrome waits on this download's name until it is called
   let mine = null;
+  let giveUp;
+  const onAbort = () => giveUp(new Error('Stopped.'));
   const started = new Promise((resolve, reject) => {
+    giveUp = reject;
     const take = (item) => {
       if (!mine && accept(item)) { mine = item.id; resolve(item); }
       return mine !== null && item.id === mine;
@@ -491,13 +496,15 @@ async function slaCatchDownload({ label, into, press, inPage, signal, ownPage = 
     };
     chrome.downloads.onCreated.addListener(onCreated);
     chrome.downloads.onDeterminingFilename?.addListener(onName);
-    setTimeout(() => reject(new Error(`Pressed Download for "${label}", but no download started.`)), timeout);
+    if (!watch) setTimeout(() => reject(new Error(`Pressed Download for "${label}", but no download started.`)), timeout);
   });
+  signal?.addEventListener('abort', onAbort, { once: true });
   started.catch(() => {}); // a press that failed is reported by its own error
 
   let item;
   try {
-    await press();
+    await Promise.race([press(), started]);
+    watch?.(() => mine !== null).catch(giveUp);
     item = await started;
 
     const url = item.finalUrl || item.url || '';
@@ -508,7 +515,8 @@ async function slaCatchDownload({ label, into, press, inPage, signal, ownPage = 
         if (!res.ok) throw new Error(`the address answered ${res.status}`);
         bytes = new Uint8Array(await res.arrayBuffer());
       } else {
-        bytes = slaFromBase64((await inPage(url)).base64);
+        const got = await inPage(url);
+        bytes = got.bytes || slaFromBase64(got.base64);
       }
       if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('what came back is not a zip');
     } catch (e) {
@@ -528,6 +536,7 @@ async function slaCatchDownload({ label, into, press, inPage, signal, ownPage = 
     } else if (suggest) {
       try { suggest(); } catch { /* the download has ended */ }
     }
+    signal?.removeEventListener('abort', onAbort);
     chrome.downloads.onCreated.removeListener(onCreated);
     chrome.downloads.onDeterminingFilename?.removeListener(onName);
   }

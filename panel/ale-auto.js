@@ -6,7 +6,8 @@
    1. the page is caught: the issues, every task file, the Guidelines and Diff
       tabs, the run details, and the task's images;
       The files come from "Download review files (.zip)", kept as
-      tasks/<task>.zip and unpacked into tasks/<task>/. Without it the run
+      tasks/ALE-<number>-review-files.zip, the name the site gives it, and
+      unpacked into the folder of that name. Without it the run
       stops: nothing is opened file by file;
    2. the review model (Opus) reads the files through tools, runs the
       guideline's four checks, judges each proposed issue and fix and looks
@@ -104,7 +105,7 @@ async function aleaTick() {
   run.pinging = true;
   try {
     const res = await send({ type: 'PING' }, run.tabId);
-    run.page = (run.onPage && res.busy && res.progress?.text) || null;
+    run.page = (run.onPage && res.busy && res.progress?.text) || run.zipping || null;
   } catch { /* the next tick asks again */ } finally { run.pinging = false; }
 }
 
@@ -245,7 +246,8 @@ async function aleaCatch() {
   const run = aleRun;
   const { data, meta } = await send({ type: 'EXTRACT', options: { project: 'ale', includeContents: true } }, run.tabId);
   if (meta.zip) aleaLog('Downloading the review files…');
-  const zip = await aleAddFiles(data, meta, run.tabId, run.abort.signal);
+  const zip = await aleAddFiles(data, meta, run.tabId, run.abort.signal, (text) => { run.page = run.zipping = text; });
+  run.page = run.zipping = null;
   aleaCheckStop();
   if (!zip) throw new Error(`The review files could not be downloaded, so nothing was reviewed: ${meta.zipFailed}.`);
   data.caughtAt = stamp();
@@ -254,7 +256,8 @@ async function aleaCatch() {
   return { data, files, zip: zip.bytes };
 }
 
-// tasks/<task>.zip as it was received, and tasks/<task>/ from it. CLAUDE.md wants the originals kept as they are:
+// The zip as it was received, and the folder of its name from it. CLAUDE.md
+// wants the originals kept as they are:
 // what is already there is left alone, and said so when it differs now.
 async function aleaSaveFiles(name, files, zip, log = aleaLog) {
   const dir = `tasks/${name}`;
@@ -902,7 +905,8 @@ async function aleaTask(cfg, docs) {
 
   const usage = { calls: 0, fresh: 0, written: 0, cached: 0, out: 0 };
   const name = tbaSafe(data.task);
-  await aleaSaveFiles(name, files, zip);
+  const kept = aleZipName(c) || name;
+  await aleaSaveFiles(kept, files, zip);
   const record = `auto_reviews/${slaFileStamp()}_${name}.json`;
   aleaLog(`Reviewing with ${cfg.TB_REVIEW_MODEL}…`);
   const review = await aleaAnalyse(cfg, docs, data, files, usage);
@@ -927,7 +931,7 @@ async function aleaTask(cfg, docs) {
   const [lo, hi] = tbaFillRange('ale', '540-660');
   const ms = Math.round((lo + Math.random() * (Math.max(hi, lo) - lo)) * 1000);
   if (ms) {
-    aleaLog(`Waiting ${tbaFor(ms)} before filling the page. The review to read is ${reviewPath}, and the task's files are in tasks/${name}/. Fill now goes on at once; Stop keeps the page as it is.`);
+    aleaLog(`Waiting ${tbaFor(ms)} before filling the page. The review to read is ${reviewPath}, and the task's files are in tasks/${kept}/. Fill now goes on at once; Stop keeps the page as it is.`);
     await aleaWaitForFill(ms);
   }
 

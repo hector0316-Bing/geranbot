@@ -14,6 +14,15 @@
 /* ---------- the task files, from the zip ----------
    Shared with ALE_blind_review: `project` is whose page is asked. */
 
+// The site names its zip ALE-<number>-review-files.zip, after the number that
+// ends the task's address. It is kept in the workspace under that name, so one
+// put there by hand is the same file. Null for a task whose number is not known.
+const ALE_ZIP_NAME = /(^|[\\/])ALE-\d+-review-files\b[^\\/]*$/i;
+function aleZipName({ url, number }) {
+  const n = String(url || '').match(/\/(\d+)\/?(?:[?#].*)?$/)?.[1] || number;
+  return n ? `ALE-${n}-review-files` : null;
+}
+
 // A page that builds the zip itself may let go of it the moment its download
 // starts, before it can be read. Until `on` is false it is held on to.
 async function aleKeepBlobs(tabId, on) {
@@ -36,20 +45,85 @@ async function aleKeepBlobs(tabId, on) {
   });
 }
 
-async function aleDownload(project, tabId, signal) {
+const ALE_ZIP_QUIET = 5 * 60000;  // no download and no sign of one being made
+const ALE_ZIP_LONGEST = 45 * 60000; // even for a page that says it is at work
+
+// The page gathers the files and packs them before its download starts, which
+// takes as long as the files are many and large. It is waited on for as long as
+// it shows any sign of that, and its own words are passed on.
+// `said` is what it complained of the time before, which it may well say again.
+async function aleWatchZip(ask, before, started, signal, tell, said) {
+  const begun = Date.now();
+  let last = begun;
+  let seen = JSON.stringify(before);
+  while (!started()) {
+    await slaSleep(1000, signal);
+    if (started()) return;
+    const now = await ask('zipState').catch(() => null); // no answer: asked again
+    if (now) {
+      if (now.busy || JSON.stringify(now) !== seen) last = Date.now();
+      seen = JSON.stringify(now);
+      if (!now.busy && (now.says !== before.says || (now.says === said && Date.now() - begun > 3000)) && /\b(failed|could not|couldn['’]t|cannot|can['’]t|error|try again)\b/i.test(now.says)) {
+        throw Object.assign(new Error(`the page says: ${now.says}`), { said: now.says });
+      }
+    }
+    const waited = Math.round((Date.now() - begun) / 1000);
+    tell?.(`Waiting for the page to make the zip, ${waited < 60 ? `${waited} s` : `${Math.floor(waited / 60)} min ${waited % 60} s`} so far${now?.says ? ` (it says: ${now.says})` : ''}…`);
+    const over = Date.now() - begun > ALE_ZIP_LONGEST;
+    if (over || Date.now() - last > ALE_ZIP_QUIET) {
+      const e = new Error(over ? 'the page was still making the zip after 45 minutes'
+        : 'no download started, and for 5 minutes the page showed no sign of making one');
+      e.final = true; // pressing again would only start the same wait
+      throw e;
+    }
+  }
+}
+
+// An address read in the page and handed over in parts: Chrome takes no message
+// over 64 MB, which a large zip in one piece is.
+async function aleReadInPage(ask, url, signal, tell) {
+  let out = null;
+  for (let at = 0; !out || at < out.length;) {
+    if (signal?.aborted) throw new Error('Stopped.');
+    const part = await ask('bytes', { url, at });
+    const bytes = slaFromBase64(part.base64);
+    out ||= new Uint8Array(part.size);
+    if (part.size !== out.length || (!bytes.length && part.size)) throw new Error('the zip changed while it was read');
+    out.set(bytes, at);
+    at += bytes.length;
+    if (at < out.length) tell?.(`Reading the zip, ${Math.round(at / 1048576)} of ${Math.round(out.length / 1048576)} MB…`);
+    if (!part.size) break;
+  }
+  return out;
+}
+
+async function aleDownload(project, tabId, signal, tell, said) {
   const ask = async (name, args = {}) => (await send({ type: 'COMMAND', name, args, options: { project } }, tabId)).result;
-  const got = await ask('zip');
-  if (got.base64) return slaFromBase64(got.base64);
+  const { link } = await ask('zip');
+  if (link) {
+    try {
+      const bytes = await aleReadInPage(ask, link, signal, tell);
+      if (bytes[0] === 0x50 && bytes[1] === 0x4b) return bytes;
+    } catch (e) { if (e.message === 'Stopped.') throw e; } // then it is pressed
+  }
   const { origin } = new URL((await ask('state')).url);
   const here = (u) => String(u || '').replace(/^blob:/, '').startsWith(`${origin}/`);
+  // Greyed out, the button may be at work on a zip asked for before.
+  let before = await ask('zipState');
+  for (const end = Date.now() + ALE_ZIP_LONGEST; before.off && Date.now() < end;) {
+    tell?.(`Waiting for the page's download button${before.says ? ` (it says: ${before.says})` : ''}…`);
+    await slaSleep(1000, signal);
+    before = await ask('zipState');
+  }
   await aleKeepBlobs(tabId, true);
   try {
     return await slaCatchDownload({
-      label: 'Download review files', into: 'the panel', signal, timeout: 60000,
+      label: 'Download review files', into: 'the panel', signal,
       press: () => ask('zip', { press: true }),
-      inPage: (url) => ask('bytes', { url }),
+      watch: (started) => aleWatchZip(ask, before, started, signal, tell, said),
+      inPage: async (url) => ({ bytes: await aleReadInPage(ask, url, signal, tell) }),
       ownPage: here,
-      accept: (item) => here(item.url) || here(item.finalUrl) || here(item.referrer)
+      accept: (item) => here(item.url) || here(item.finalUrl) || here(item.referrer) || ALE_ZIP_NAME.test(item.filename || '')
     });
   } finally { await aleKeepBlobs(tabId, false).catch(() => { /* the page has gone */ }); }
 }
@@ -81,12 +155,13 @@ const ALE_IMAGE = /\.(png|jpe?g|gif|webp|bmp|tiff?|svg)$/i;
 // source: a download that fails is tried once more, and then the files stay
 // listed only, with the reason in meta.zipFailed and null handed back. The zip
 // and its bytes are handed back, and never go into the catch itself.
-async function aleAddFiles(data, meta, tabId, signal) {
+async function aleAddFiles(data, meta, tabId, signal, tell = (text) => { if (sessionTabId === tabId) setStatus(text); }) {
   if (!meta.withContents) return null;
   let failed = 'the page has no "Download review files" button';
+  let said = null;
   for (let go = 1; meta.zip && go <= 2; go++) {
     try {
-      const bytes = await aleDownload(data.project, tabId, signal);
+      const bytes = await aleDownload(data.project, tabId, signal, tell, said);
       const files = aleMatchFiles(data.content.files.map((f) => f.path), await unzip(bytes));
       if (!files) throw new Error('the zip holds none of the files the page lists');
       data.content.files = files.map(({ path, entry, extra }) => ({
@@ -105,6 +180,8 @@ async function aleAddFiles(data, meta, tabId, signal) {
     } catch (e) {
       if (e.message === 'Stopped.' || signal?.aborted) throw new Error('Stopped.');
       failed = e.message;
+      said = e.said;
+      if (e.final) break;
     }
   }
   meta.zipFailed = failed;
