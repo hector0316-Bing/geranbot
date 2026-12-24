@@ -1,7 +1,7 @@
 /* Criteria Catcher - side panel: ALE_blind_review, the auto review.
 
    The review its workspace's CLAUDE.md describes, for the task open in the
-   tab, and that one only:
+   tab:
 
    1. the page is caught with every task file and image, and saved into
       task/<number and name>/ - a file already there is left alone;
@@ -17,8 +17,12 @@
       confirmation answered with Send. Unticked, or with anything not written,
       not saved or in doubt, it stays a draft.
 
-   No next task is opened. Nothing is run: CLAUDE.md's step 4 needs a shell, so the text says what comes from
-   reading.
+   With "Then open the next task" ticked as well, a submitted task is followed
+   by the next on the dashboard's list that is not submitted, and it starts over
+   there. A task left as a draft ends the run.
+
+   Nothing is run: CLAUDE.md's step 4 needs a shell, so the text says what comes
+   from reading.
 
    Needs panel/core.js, panel/ale-blind.js, panel/main.js,
    panel/suitelife-auto.js (its API, .env and folder helpers),
@@ -501,6 +505,116 @@ async function albaSubmit(number) {
   });
 }
 
+/* ---------- the next task ---------- */
+
+// A wait with its time left on the strip.
+async function albaPause(ms) {
+  const run = albRun;
+  run.wait = Date.now() + ms;
+  albaRender();
+  try { await slaSleep(ms, run.abort.signal); } finally { run.wait = null; albaRender(); }
+}
+
+// Asked until it answers something: a page that is loading cannot yet.
+async function albaPoll(ms, ask) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    albaCheckStop();
+    try {
+      const got = await ask();
+      if (got) return got;
+    } catch { albaCheckStop(); }
+    await slaSleep(700, albRun.abort.signal);
+  }
+  return null;
+}
+
+async function albaNoTask(why) {
+  const path = `auto_reviews/${slaFileStamp()}_claim.html`;
+  const page = await albaCommand('tasks', { html: true }).catch(() => ({}));
+  await albaWrite(path, page.html || '');
+  throw new Error(`No task was opened: ${why}. The page as it stood is in ${path}.`);
+}
+
+// The dashboard's list, gone to from wherever the tab is.
+async function albaList() {
+  let left = 0;
+  const there = await albaPoll(40000, async () => {
+    if ((await albaCommand('tasks')).home) return true;
+    if (Date.now() - left > 10000) { left = Date.now(); await albaCommand('dashboard'); }
+    return false;
+  });
+  if (!there) return albaNoTask('the dashboard with its list of investigations did not come up');
+  await slaSleep(1500, albRun.abort.signal); // the rest of its rows
+  return (await albaPoll(10000, async () => { const t = await albaCommand('tasks'); return t.home && t.rows; }))
+    || albaNoTask('the list of investigations could not be read');
+}
+
+// After a submit: back at the list, which must no longer offer that task. It
+// may have been drawn before the site took the assessment in, so it is loaded
+// once more before that is believed.
+async function albaCheckSent(r) {
+  const find = async () => (await albaList()).find((x) => x.number === r.number);
+  let row = await find();
+  if (row?.available) {
+    await slaSleep(5000, albRun.abort.signal);
+    await chrome.tabs.reload(albRun.tabId);
+    await slaSleep(1000, albRun.abort.signal); // the old page is gone by then
+    row = await find();
+  }
+  if (row?.available) throw new Error(`The list still shows #${r.number} ${r.task} as "${row.status}", so it may not have gone in. Look at it before going on.`);
+  albaLog(row ? `The list shows #${r.number} as "${row.status}".` : `#${r.number} is no longer on the list.`);
+}
+
+// On a task's page there is nothing to do; elsewhere, or after a task was
+// submitted, the next on the list is opened when that is ticked: one already
+// started first, then the first other. False: none is left.
+async function albaReach(after) {
+  const next = $('albAutoNext').checked;
+  if (!after) {
+    const s = await albaCommand('state');
+    if (s.aleblind && (s.canFill || !next)) return true; // albaTask says what is wrong with it, if anything
+    if (!next) throw new Error('This is not an ALE investigation page. Open a task from the dashboard and press Start again.');
+  }
+  const { skip, abort } = albRun;
+  albaLog('Looking for the next task on the dashboard…');
+  for (;;) {
+    const rows = await albaList();
+    const free = rows.filter((r) => r.available && !skip.includes(r.number));
+    const row = free.find((r) => r.started) || free[0];
+    if (!row) {
+      albaLog(`No open task among the ${rows.length} on the list.`);
+      return false;
+    }
+    const name = `#${row.number} ${row.task || ''}`.trim();
+    skip.push(row.number); // each is opened once in a run
+    albaLog(`Opening ${name} (${row.status || row.action})…`);
+    await albaCommand('open', { number: row.number }).catch(() => albaCheckStop()); // the page may go before it answers
+    let asks = null;
+    let claimed = false;
+    const s = await albaPoll(40000, async () => {
+      const now = await albaCommand('state');
+      if (now.canFill) return now;
+      if (claimed) return null; // pressed once: the page is given its time
+      const p = await albaCommand('claim');
+      if (p.why) { asks = p.why; return p; }
+      if (p.pressed) {
+        claimed = true;
+        albaLog(`Pressed "${p.pressed}" to claim it.`);
+      }
+      return null;
+    });
+    if (asks) return albaNoTask(asks);
+    if (!s) {
+      const { toast } = await albaCommand('tasks').catch(() => ({}));
+      return albaNoTask(`${name} did not show a form that can be filled${toast ? ` (the page says: ${toast})` : ''}`);
+    }
+    if (s.number !== row.number) return albaNoTask(`the page opened #${s.number} instead of ${name}`);
+    await slaSleep(1500, abort.signal); // its saved answers are drawn
+    if (!(await albaCommand('state')).answered) return true;
+    albaLog(`${name} is answered already but not submitted. It is left for you, and the next one looked for.`);
+  }
+}
+
 /* ---------- the task ---------- */
 
 async function albaTask(cfg, docs) {
@@ -594,7 +708,7 @@ async function albaTask(cfg, docs) {
   }
   await keep({ written, answers, todo, fill: { filled: result.filled, requested: result.requested, missed: result.missed }, submit });
   for (const t of todo) albaLog(`For you: ${t}`);
-  return { task: data.task, todo, missed: result.missed.length, submit };
+  return { task: data.task, number: c.number, todo, missed: result.missed.length, submit };
 }
 
 /* ---------- its controls ---------- */
@@ -602,7 +716,7 @@ async function albaTask(cfg, docs) {
 function albaSetRunning(on) {
   $('albAutoStart').textContent = on ? 'Stop auto review' : 'Start auto review';
   $('albAutoStart').classList.toggle('stop', on);
-  for (const id of ['albAutoFolder', 'albAutoKey', 'albAutoSubmit']) $(id).disabled = on;
+  for (const id of ['albAutoFolder', 'albAutoKey', 'albAutoSubmit', 'albAutoNext']) $(id).disabled = on;
   catchBtn.disabled = on;
   applyBtn.disabled = on;
 }
@@ -615,7 +729,7 @@ async function albaStart() {
     return setStatus('The workspace folder needs leave to be written to.', 'err');
   }
   const run = albRun = {
-    tabId: sessionTabId, abort: new AbortController(), log: [], ticks: 0, asked: null, wait: null, onPage: false, page: null,
+    tabId: sessionTabId, abort: new AbortController(), log: [], skip: [], ticks: 0, asked: null, wait: null, onPage: false, page: null,
     step: { text: 'Starting…', since: Date.now() }
   };
   albaSetRunning(true);
@@ -623,7 +737,24 @@ async function albaStart() {
   albaRender();
   let ending;
   try {
-    const r = await albaTask(await albaConfig(), await albaDocs());
+    const cfg = await albaConfig();
+    const docs = await albaDocs();
+    let r = null;
+    let sent = 0;
+    while (await albaReach(!!r)) {
+      r = await albaTask(cfg, docs);
+      if (!r.submit?.submitted) break;
+      sent++;
+      run.skip.push(r.number);
+      if (!$('albAutoNext').checked) break;
+      await albaCheckSent(r);
+      const [lo, hi] = $('albAutoNextAfter').value.split('-').map(Number);
+      const ms = Math.round((lo + Math.random() * (hi - lo)) * 1000);
+      albaLog(`${r.task} submitted (${sent} in this run). Waiting ${tbaFor(ms)} before opening the next task…`);
+      await albaPause(ms);
+    }
+    if (!r) throw new Error('No open task is on the list.');
+    if (r.submit?.submitted && $('albAutoNext').checked) albaLog(`No more open tasks; ${sent} submitted in this run.`);
     const n = r.todo.length;
     ending = [r.missed || (r.submit && !r.submit.submitted) ? 'err' : 'ok', `${r.task} reviewed and ${r.submit?.submitted ? 'submitted' : 'left as a draft'}.${n ? ` ${n} thing${n === 1 ? '' : 's'} to look at, in the log.` : ''}`];
     albaLog(ending[1]);
@@ -680,16 +811,25 @@ $('albAutoKey').addEventListener('change', async () => {
 
 $('albFillNow').addEventListener('click', () => { if (albRun) albRun.fillNow = true; });
 
-const ALBA_SETTINGS = [['albAutoSubmit', 'checked', false], ['albAutoEntry', 'value', 'paste'], ['albAutoSpeed', 'value', '200'],
+const ALBA_SETTINGS = [['albAutoSubmit', 'checked', false], ['albAutoNext', 'checked', false], ['albAutoNextAfter', 'value', '20-60'], ['albAutoEntry', 'value', 'paste'], ['albAutoSpeed', 'value', '200'],
   ['albAutoFill', 'value', '540-660'], ['albAutoFillFrom', 'value', '60'], ['albAutoFillTo', 'value', '70']];
 for (const [id, prop] of ALBA_SETTINGS) $(id).addEventListener('change', () => chrome.storage.local.set({ [id]: $(id)[prop] }));
 $('albAutoFill').addEventListener('change', () => tbaShowCustom('alb'));
+// The next task follows a submitted one, so the box counts only with Submit on.
+const albaShowNext = () => {
+  const on = $('albAutoSubmit').checked;
+  $('albAutoNextRow').hidden = !on;
+  if (!on) $('albAutoNext').checked = false;
+  $('albAutoNextWait').hidden = !$('albAutoNext').checked;
+};
+for (const id of ['albAutoSubmit', 'albAutoNext']) $(id).addEventListener('change', albaShowNext);
 
 (async () => {
   for (const [id, prop, fallback] of ALBA_SETTINGS) {
     try { $(id)[prop] = (await chrome.storage.local.get(id))[id] ?? fallback; } catch { /* the default stands */ }
   }
   tbaShowCustom('alb');
+  albaShowNext();
   try { albFolder = (await slaStored(undefined, 'aleBlindWorkspace')) || null; } catch { albFolder = null; }
   albaShowFolder();
   albaShowKey();

@@ -15,7 +15,7 @@
    only the reviewer can.
 
    Needs core.js, and ale.js for aleText, aleCode, aleOption, aleDialog,
-   aleReportChoices, aleDashboard and aleHold. */
+   aleReportChoices, aleDashboard, aleBare, aleClaimPrompt and aleHold. */
 
 const ALB_DECISIONS = ['Issue', 'No issue', 'Unsure'];
 const ALB_SEVERITIES = ['High', 'Medium', 'Low'];
@@ -407,13 +407,93 @@ async function albSubmit() {
     : 'Submit assessment was pressed, but no confirmation was seen. Look at the page');
 }
 
+/* ---------- the task list ----------
+   The dashboard's table of investigations has no id: a row is known by its
+   link to /investigate/<number>. Its columns are Task, Domain, Status and
+   Investigation. Only rows saying "Submitted", with a "Read" link, have been
+   seen, so any other is taken as open unless its words say it is finished or
+   someone else's. Opening one loads a new page, which ends any command still
+   running, so each command here does one short step. */
+
+const ALB_CLOSED = /\b(submitted|completed?|done|closed|locked|expired|unavailable|under review|approved|rejected|(claimed|taken|assigned|in progress) (by|to|with) (?!(you|me)\b))/i;
+
+function albRows() {
+  return Array.from(document.querySelectorAll('a[href*="/investigate/"]')).map((go) => {
+    const tr = go.closest('tr');
+    if (!tr || !isVisible(go)) return null;
+    const heads = Array.from(tr.closest('table').querySelectorAll('thead th')).map((h) => norm(h.textContent));
+    const cell = (name, at) => tr.cells[heads.includes(name) ? heads.indexOf(name) : at];
+    const title = cell('task', 0)?.cloneNode(true);
+    title?.querySelector('small')?.remove();
+    const status = aleBare(cell('status', 2));
+    const action = aleBare(go);
+    return {
+      go,
+      number: go.getAttribute('href').match(/\/investigate\/(\d+)/)?.[1] || null,
+      task: oneLine(title?.textContent) || null,
+      status,
+      action,
+      available: go.getAttribute('aria-disabled') !== 'true' && !/^(read|view)\b/i.test(action) && !ALB_CLOSED.test(status),
+      started: /^(in progress|draft|continue|resume|claimed)\b/i.test(status) || /^(continue|resume)\b/i.test(action)
+    };
+  }).filter((r) => r?.number);
+}
+
+function albTasks({ html = false } = {}) {
+  const rows = albRows().map(({ go, ...r }) => r);
+  return {
+    home: !isAlbPage() && rows.length > 0,
+    rows,
+    toast: oneLine(document.querySelector('#toast')?.textContent),
+    ...(html ? { html: document.body.outerHTML.slice(0, 400000) } : {})
+  };
+}
+
+function albOpenTask({ number }) {
+  const row = albRows().find((r) => r.available && r.number === number);
+  if (!row) return { pressed: false };
+  row.go.scrollIntoView({ block: 'center' });
+  row.go.removeAttribute('target'); // in this tab, where the run is
+  setTimeout(() => row.go.click(), 50);
+  return { pressed: true };
+}
+
+// What may stand between a task and its form: a prompt, or a button on the
+// task's page that claims it. Neither has been seen, so only one that is clear
+// is pressed. "Are you still there?" is never answered here.
+function albClaim() {
+  const d = document.querySelector('dialog[open], [role="alertdialog"]:not([hidden])');
+  if (d && isVisible(d)) {
+    if (d.id === 'inv-check' || ALE_THERE.test(aleText(d))) return { why: 'the page is checking that you are there' };
+    const p = aleClaimPrompt();
+    return p.open ? p : { why: 'the page is asking something' };
+  }
+  if (!/\/investigate\/\d+/.test(location.pathname) || albState().canFill) return {};
+  const go = Array.from(document.querySelectorAll('#page button, #page a[href], #page [role="button"]'))
+    .filter((b) => isVisible(b) && !b.disabled && /^(claim(?!ed)|start|begin)\b/i.test(aleBare(b)));
+  if (go.length > 1) return { why: 'it was not clear which button claims the task' };
+  if (!go.length) return {};
+  setTimeout(() => go[0].click(), 50);
+  return { pressed: aleBare(go[0]) };
+}
+
+// Back to the list: the button shown once an assessment is in, else the
+// "← Review dashboard" link at the top.
+function albGoDashboard() {
+  const b = aleDashboard() || Array.from(document.querySelectorAll('a[href]'))
+    .find((a) => isVisible(a) && /^(review |my )?dashboard$/i.test(aleBare(a)));
+  if (!b) return { pressed: false };
+  setTimeout(() => b.click(), 50); // the answer goes out before the page does
+  return { pressed: aleBare(b) || true };
+}
+
 /* ---------- registration ---------- */
 
 PAGE_PROJECTS.aleblind = {
   detect: () => (isAlbPage() ? 'its question and assessment form' : null),
   read: readAlb,
   apply: applyAlb,
-  commands: { state: async () => albState(), image: albImage, submit: albSubmit, dialog: aleDialog, hold: async (a) => aleHold(a) },
+  commands: { state: async () => albState(), image: albImage, submit: albSubmit, tasks: async (a) => albTasks(a), open: async (a) => albOpenTask(a), claim: async () => albClaim(), dashboard: async () => albGoDashboard(), dialog: aleDialog, hold: async (a) => aleHold(a) },
   ping: () => {
     const s = albState();
     return { aleblind: s.aleblind ? { task: s.task, number: s.number, answered: s.answered } : null };

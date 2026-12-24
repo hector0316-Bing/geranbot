@@ -2131,8 +2131,7 @@ pressed at the end.
 
 ### Auto review
 
-For the task open in the tab, and that one only. **Workspace folder…** is the
-folder holding `CLAUDE.md` and `guideline.md`, both read at the start of each
+For the task open in the tab. **Workspace folder…** is the folder holding `CLAUDE.md` and `guideline.md`, both read at the start of each
 run. The key and the `TB_` settings are shared with the other auto reviews. Its
 code is in [panel/ale-blind-auto.js](panel/ale-blind-auto.js).
 
@@ -2157,7 +2156,20 @@ code is in [panel/ale-blind-auto.js](panel/ale-blind-auto.js).
    page did not say "Saved", or the text may differ from the facts. A
    confirmation that asks anything more is left open, and the log says why.
 
-No next task is opened. **Return to pool** is never pressed. "Still working on this question?" is yours to answer
+7. With **Then open the next task** ticked too (shown once Submit is), the panel
+   goes back to the dashboard and checks that the list no longer offers the task
+   just sent. After the wait chosen (**Next task after**) it opens the next task
+   that is not submitted, one already started first, and starts again at 1,
+   until none is left. **Start** can then also be pressed on the dashboard. A
+   task that already has answers is left for you. The run ends at a task left as
+   a draft, or at one whose form does not open; that page is then saved in
+   `auto_reviews/` as `…_claim.html`.
+
+Only submitted rows of the list have been seen, so what an open row says, and
+how a task is claimed, are guesses: a single Claim, Start or Begin button is
+pressed once, and a prompt that is not clear is left open.
+
+**Return to pool** is never pressed. "Still working on this question?" is yours to answer
 too: it is looked for every 15 s, and the panel beeps.
 
 ## Notes on the page it drives
