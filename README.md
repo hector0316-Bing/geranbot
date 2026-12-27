@@ -1419,7 +1419,8 @@ With **Run the feedback checks first** on, a catch presses **Check feedback**
 under Fast Static Checks once the upload is in and it has not answered yet, and
 waits up to three minutes.
 
-The Answers box, and the Input tab, take this shape:
+The answers stand at the end of the Content block, with no Answers box of their
+own, so one copy takes everything. They, and the Input tab, take this shape:
 
 ```json
 "answers": { "minutes": 90 }

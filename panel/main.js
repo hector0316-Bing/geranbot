@@ -211,9 +211,13 @@ function showResult(data) {
   // block identifies itself without the UID box beside it.
   const header = `${data.uid || '(no UID)'}_${data.caughtAt || stamp()}`;
   const p = projectOf(data);
-  $('contentValue').textContent = [header, p.render(data)].filter(Boolean).join('\n\n');
+  const all = p.answers?.(data);
+  // A project can have its answers at the end of the Content block instead of
+  // in a box of their own.
+  const joined = all && p.answersInContent ? `Answers\n-------\n${answersJson(all)}` : null;
+  $('contentValue').textContent = [header, p.render(data), joined].filter(Boolean).join('\n\n');
 
-  const answers = p.answers?.(data);
+  const answers = joined ? null : all;
   $('answersValue').textContent = answers ? answersJson(answers) : '';
   $('answersPart').hidden = !answers;
   $('result').hidden = false;

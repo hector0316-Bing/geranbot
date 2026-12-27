@@ -1,9 +1,9 @@
 /* Criteria Catcher - side panel: Gerbil.
 
    Tasks uploaded as a zip. The Content block is the notes left on the task,
-   the upload, the static checks and what each automated run said; the
-   Answers box holds the minutes the submission took, which is what the page
-   asks the person for.
+   the upload, the static checks and what each automated run said, and ends
+   with the answers: the minutes the submission took, which is what the page
+   asks the person for. There is no Answers box of its own.
 
    Needs panel/core.js. */
 
@@ -48,7 +48,6 @@ function renderGerbil(c) {
   part('Automated feedback not in yet', empty.join('\n'));
 
   for (const f of c.otherFields || []) part(f.title, String(f.value ?? '(empty)'));
-  part('Time spent (minutes)', String(c.minutes ?? '(empty)'));
 
   return out.join('\n').trim();
 }
@@ -121,6 +120,7 @@ Anything left out or null is left alone on the page.`,
 
   render: (data) => renderGerbil(data.content || {}),
   answers: (data) => data.answers || null,
+  answersInContent: true,
   toInputText: (data) => answersJson(data.answers),
 
   catchOptions: () => ({ runChecks: $('runChecks').checked }),

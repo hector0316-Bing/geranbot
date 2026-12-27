@@ -12,6 +12,7 @@
      entry                                       Entry setting it starts with
      render(data)                                the Content block
      answers(data)                               the Answers box, if it has one
+     answersInContent                            puts them at the end of Content instead
      toInputText(data)                           what Send to input writes
      catchOptions() / applyOptions()             extra options for the page
      beforeApply(tabId)                          readies the page before a fill
