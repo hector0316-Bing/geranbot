@@ -2,12 +2,12 @@
 
 Chrome extension (MV3) that runs in the browser's **side panel**. It reads a
 task page into one copyable block, and writes an answer back into it one field
-at a time, at a human pace. Twelve projects are handled: **Geranium**'s criteria
+at a time, at a human pace. Thirteen projects are handled: **Geranium**'s criteria
 and rubric pages, **Rudder**'s preference comparisons, **Terminus-3rd**'s
 Terminal Bench 3.0 tasks, which are only read, **Copperhead**'s asset and
 workflow validation reviews, **Suite Life**'s coding-task reviews, at
 both their Submission and their Review stage, **Gondolin**'s Office
-template redesign tasks, **Telemanus**'s video question tasks, and
+template redesign tasks, **Gerbil**'s zip-upload tasks, **Telemanus**'s video question tasks, and
 **Telemanus Open-ended**'s open video question tasks, **TB Science**'s
 final reviews of Terminal Bench science tasks, **TB Science Blind**'s blind
 reviews of them, **ALE_final_review**'s final reviews of ALE tasks, and
@@ -28,7 +28,7 @@ the page scrolls. Drag its inner edge to resize. Needs Chrome 116 or newer.
 Nothing runs until you open the panel — the page script is injected on demand
 under `activeTab`, so the extension has no access to any other site.
 
-## Twelve projects
+## Thirteen projects
 
 Before anything else the panel asks which project the task belongs to, and the
 answer holds for that tab:
@@ -50,6 +50,9 @@ answer holds for that tab:
 - **Gondolin** — Office template redesign tasks: metadata, a prompt, three
   uploads and a rubric of 15 to 25 criteria. **Gondolin tasks**, near the end,
   is about those.
+- **Gerbil** — tasks uploaded as a zip: static checks, a box for each automated
+  run's feedback, and the minutes spent. **Gerbil tasks**, near the end, is
+  about those.
 - **Telemanus** — video question tasks: a video, an AI-generated idea per
   question, and a form of five multiple-choice questions. **Telemanus tasks**,
   near the end, is about those.
@@ -63,7 +66,7 @@ answer holds for that tab:
   end, is about those.
 
 The page usually says which it is — TB Science by its findings and task files (asked first, since its files are full of the words "terminal bench" that Terminus looks for), Geranium by its criteria list or its "In
-this refinery / prompt generation project" blurb, Gondolin by its rubric criteria list, Telemanus Open-ended by its own blocks (Correct Answer, Accepted Variants, Grading Note — the sidebar names them even on the page before the form), Telemanus by its video player and question groups, Suite Life by its "Suite
+this refinery / prompt generation project" blurb, Gondolin by its rubric criteria list, Gerbil by the headings of its automated feedback boxes, Telemanus Open-ended by its own blocks (Correct Answer, Accepted Variants, Grading Note — the sidebar names them even on the page before the form), Telemanus by its video player and question groups, Suite Life by its "Suite
 Life task" upload, Terminus by its feedback boxes, Copperhead by its task brief (Task ID beside the application used) or
 its "App and Asset Review" sections, Rudder by its "Rating Assessment" and "Overall preference" sections or
 its name in the heading — and whichever it looks like is marked **on this
@@ -1397,6 +1400,41 @@ The Answers box, and the Input tab, take this shape:
 
 Text is **typed per key** by default, with the **Gap** after each field.
 
+## Gerbil tasks
+
+A Gerbil task is uploaded as a zip. The form is the upload and its **Fast
+Static Checks**, seven **Automated Task Feedback** boxes (Agentic Review,
+Oracle / NOP / Difficulty, Grader Probes, Trace Analysis, Quality Check, Rubric
+Quality, Additional) and the minutes the submission took. Its code is in
+[content/gerbil.js](content/gerbil.js) and [panel/gerbil.js](panel/gerbil.js),
+and it reads form blocks with telemanus.js's helpers. Only a Submission page
+before its first submit has been seen.
+
+**Catch task** reads the UID, the Timeline and Feedback tabs of the Task
+overview, whether the upload is in, the static checks, every feedback box and
+the minutes. Boxes are read by their headings, not from a fixed list: the
+page's numbering has gaps, so others may appear.
+
+With **Run the feedback checks first** on, a catch presses **Check feedback**
+under Fast Static Checks once the upload is in and it has not answered yet, and
+waits up to three minutes.
+
+The Answers box, and the Input tab, take this shape:
+
+```json
+"answers": { "minutes": 90 }
+```
+
+- `"minutes"` must be above 0. The page asks for it to be updated on every
+  iteration.
+- The feedback boxes are filled by the automated runs, so they are left out of
+  the Answers. One is written only when named by its heading:
+  `"feedback": { "Additional Feedback": "…" }`.
+- Anything left out, `null` or empty is left alone.
+- The upload is left to you, and Submit is never pressed.
+
+Text is **typed per key** by default, with the **Gap** after each field.
+
 ## Telemanus tasks
 
 A Telemanus task is a video and five multiple-choice questions written about
@@ -2279,6 +2317,7 @@ classic scripts sharing one global scope:
 | [gondolin.js](content/gondolin.js) | Gondolin: the task number, the metadata with its domain-to-subdomain table, the uploads, the quality check, the rubric list (add, delete, category, importance), and its fill |
 | [telemanus.js](content/telemanus.js) | Telemanus: the form-block layout, the video link, the assets, the question groups (taxonomy, choices, the model check, the AI proposal answered "No", the Difficulty check), and its fill |
 | [telemanus-openended.js](content/telemanus-openended.js) | Telemanus Open-ended: the entries (taxonomy segments, question, correct answer, variants with Add choice, timestamps, grading note and override), its three Run buttons, and its fill |
+| [gerbil.js](content/gerbil.js) | Gerbil: the upload, the static checks, the Timeline, the automated feedback boxes, and its fill; it uses telemanus.js's form-block reading |
 | [tbscience.js](content/tbscience.js) | TB Science: the task name, status and task files, the findings (title, text, evidence, review), Missing issues, the Recommended fix, writing into contenteditables, highlights, 👍 Checked, done, and its fill; for the auto review, the page's state, its zip and its task links, as commands |
 | [tbscience-blind.js](content/tbscience-blind.js) | TB Science Blind: the four steps — task files, the axes and their routing, issues, step 3's quick check and finding cards read by the answers they offer, step 4 — and its fill; Submit blind review, Mark task done, the zip and the task list, as commands |
 | [ale.js](content/ale.js) | ALE_final_review: the task files' names and their zip, the Guidelines and Diff tabs, the issues and Additional issues, and its fill; the page's state, an image and the Submit review report, as commands |
@@ -2298,6 +2337,7 @@ classic scripts sharing one global scope:
 | [suitelife.js](panel/suitelife.js) | Suite Life's — it uses the same Delay |
 | [suitelife-review.js](panel/suitelife-review.js) | Suite Life's Reviewer tab — the submission and the reviewer's questions; suitelife.js owns the project and the tab |
 | [gondolin.js](panel/gondolin.js) | Gondolin's — the Content block with the choices table, and the match-the-JSON toggle |
+| [gerbil.js](panel/gerbil.js) | Gerbil's — the Content block, the wording and the status lines |
 | [telemanus-review.js](panel/telemanus-review.js) | Telemanus's Reviewer tab — the Review Decision in the Content block, the review fill's status line and template |
 | [telemanus.js](panel/telemanus.js) | Telemanus's — the Content block, the include-the-form toggle, and the two check toggles |
 | [telemanus-openended.js](panel/telemanus-openended.js) | Telemanus Open-ended's — the Content block, the include-the-form toggle, the three Run toggles, and the check results report |
@@ -2331,4 +2371,5 @@ wording and messages in `PROJECTS`, both files added to the load lists
 | last | a feature is added across all projects | 11.8.0 → 11.8.1 |
 
 The numbers after the one that goes up start again at 0. The first number is the
-count of projects: ALE_final_review was the 11th, ALE_blind_review the 12th.
+count of projects: ALE_final_review was the 11th, ALE_blind_review the 12th,
+Gerbil the 13th.

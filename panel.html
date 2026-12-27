@@ -101,6 +101,12 @@
           them back: Domain, then its Subdomain, Use Case, Change Type, the
           prompt, and 15 to 25 criteria with category and importance.</span>
       </button>
+      <button class="pick-card" type="button" data-project="gerbil">
+        <span class="pick-name">Gerbil</span>
+        <span class="pick-note">Zip-upload tasks with automated feedback —
+          Submission. Catches the notes, the upload, the Fast Static Checks and
+          every automated feedback box, and writes the minutes spent.</span>
+      </button>
       <button class="pick-card" type="button" data-project="telemanus">
         <span class="pick-name">Telemanus</span>
         <span class="pick-note">Video question tasks — Submission and
@@ -361,6 +367,13 @@
       <code>"importance"</code> (1 to 3, or Minor, Important, Critical).
       Anything left out is left alone. The three uploads are left to you;
       Submit is never pressed.
+    </p>
+
+    <p class="hint only-gerbil">
+      <code>"minutes"</code> is how long the submission took. The automated
+      feedback boxes are the page's to fill; one is written only when
+      <code>"feedback"</code> names it by its heading. Anything left out is
+      left alone. The upload is left to you; Submit is never pressed.
     </p>
 
     <label class="check only-telemanus only-tm-submission">
@@ -957,6 +970,7 @@
 <script src="panel/suitelife.js"></script>
 <script src="panel/suitelife-review.js"></script>
 <script src="panel/gondolin.js"></script>
+<script src="panel/gerbil.js"></script>
 <script src="panel/telemanus.js"></script>
 <script src="panel/telemanus-review.js"></script>
 <script src="panel/telemanus-openended.js"></script>

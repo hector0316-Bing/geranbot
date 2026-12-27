@@ -27,7 +27,9 @@
 // ALE, a plain page too, is known by its issues and materials, and its files
 // can mention anything, so it is asked before all of them, and ALE_blind_review,
 // known by its assessment form, right after it for the same reason.
-const DETECT_ORDER = ['ale', 'aleblind', 'tbblind', 'tbscience', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
+// Gerbil is known by the headings of its automated feedback blocks. It goes
+// before the other Snorkel forms: what those runs say could mention anything.
+const DETECT_ORDER = ['ale', 'aleblind', 'tbblind', 'tbscience', 'gerbil', 'geranium', 'gondolin', 'suitelife', 'terminus', 'copperhead', 'rudder',
   'telemanus_openended', 'telemanus'];
 
 function detectProject() {

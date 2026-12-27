@@ -34,6 +34,7 @@ const PAGE_SCRIPTS = [
   'content/telemanus.js',
   'content/telemanus-review.js',
   'content/telemanus-openended.js',
+  'content/gerbil.js',
   'content/tbscience.js',
   'content/tbscience-blind.js',
   'content/ale.js',
