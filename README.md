@@ -1412,10 +1412,10 @@ before its first submit has been seen.
 
 **Catch task** reads the UID, the Timeline and Feedback tabs of the Task
 overview, whether the upload is in, the static checks, every feedback box and
-the minutes. Of the notes in the Feedback tab only the latest is caught: the
-newest by its date, or the first one listed when no date can be read. Boxes are
-read by their headings, not from a fixed list: the page's numbering has gaps, so
-others may appear.
+the minutes. Of the notes in the Feedback tab only the latest is caught, which
+is the one at the bottom, whatever its date, and it is caught whole: who left it,
+the day, and every item in it. Boxes are read by their headings, not from a fixed
+list: the page's numbering has gaps, so others may appear.
 
 With **Run the feedback checks first** on, a catch presses **Check feedback**
 under Fast Static Checks once the upload is in and it has not answered yet, and

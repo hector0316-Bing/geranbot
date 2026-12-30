@@ -27,7 +27,8 @@ function renderGerbil(c) {
   for (const tab of c.notes || []) {
     part(tab.title, tab.notes.length ? tab.notes.map((n) => {
       const lines = [];
-      if (n.time) lines.push(`[${n.time}]`);
+      const head = [n.from, n.time].filter(Boolean).join(', ');
+      if (head) lines.push(`[${head}]`);
       if (n.text) lines.push(n.text);
       for (const a of n.asks || []) lines.push(`${a.question} ${a.answer ? 'Yes (ticked)' : 'No (not ticked)'}`);
       return lines.join('\n');

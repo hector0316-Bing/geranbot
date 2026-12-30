@@ -129,39 +129,60 @@ function gbReadTimeline() {
     .filter(Boolean);
 }
 
-// A note's date also comes as "Today, 06:10", "Yesterday, 06:10" or, it may
-// be, a weekday, which noteWhen does not read.
-const GB_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-
-function gbWhen(time) {
-  const m = (time || '').match(/^([a-z]+),?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-  if (!m) return noteWhen(time);
-  const day = m[1].toLowerCase();
-  const now = new Date();
-  const back = day === 'today' ? 0 : day === 'yesterday' ? 1
-    : GB_DAYS.includes(day) ? (now.getDay() - GB_DAYS.indexOf(day) + 7) % 7 || 7 : null;
-  if (back === null) return 0;
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
-  const date = `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
-  return noteWhen(`${date}, ${m[2]}:${m[3]} ${m[4] || ''}`);
+// What a feedback says, a line to a block and list items numbered. Taken from
+// the markup, not the layout: a panel that is hidden has none.
+function gbNoteText(root) {
+  let out = '';
+  const line = () => { if (out && !out.endsWith('\n')) out += '\n'; };
+  const walk = (node, pre) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += pre ? node.data : node.data.replace(/\s+/g, ' ');
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE || node.matches('button, svg, [role="checkbox"]')) return;
+    if (node.tagName === 'BR') { out += '\n'; return; }
+    const block = /^(DIV|P|OL|UL|LI|H[1-6]|PRE|BLOCKQUOTE|SECTION|TR)$/.test(node.tagName);
+    if (block) line();
+    if (node.tagName === 'LI') {
+      const list = node.parentElement;
+      out += list?.tagName === 'OL' ? `${Array.from(list.children).indexOf(node) + 1}. ` : '- ';
+    }
+    const keeps = pre || node.tagName === 'PRE' || /whitespace-pre/.test(node.getAttribute('class') || '');
+    for (const child of node.childNodes) walk(child, keeps);
+    if (block) line();
+  };
+  walk(root, false);
+  // A block opening right after a list number would leave it on its own line.
+  return out.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n')
+    .replace(/^(\d+\.|-)\n+/gm, '$1 ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-// Only the latest feedback is caught: the newest by its date, or the first one
-// standing when no date can be read. Bodies that follow each other under the
-// same date are one feedback.
+// Each feedback is an <article>: a row with who left it and the day, then what
+// it says. The older ones stand first, under "Previously addressed".
+function gbPanelNotes(panel) {
+  const articles = Array.from(panel.querySelectorAll('article'))
+    .filter((a) => !a.parentElement.closest('article'));
+  if (!articles.length) return tmPanelNotes(panel);
+  return articles.map((a) => {
+    const [head, ...body] = a.children;
+    const said = Array.from(head?.querySelectorAll('span') || [])
+      .filter((s) => !s.childElementCount).map((s) => oneLine(s.textContent)).filter(Boolean);
+    const from = oneLine(a.getAttribute('aria-label')) || said[0] || null;
+    const time = said.filter((t) => t !== from).pop() || null;
+    const note = { from, time, text: body.map(gbNoteText).filter(Boolean).join('\n') };
+    const asks = Array.from(a.querySelectorAll('[role="checkbox"]')).map((c) => ({
+      question: oneLine(c.textContent) || textOfMarkup(c.getAttribute('aria-label')),
+      answer: c.getAttribute('aria-checked') === 'true'
+    })).filter((q) => q.question);
+    if (asks.length) note.asks = asks;
+    return note;
+  }).filter((n) => n.text);
+}
+
+// Only the latest feedback is caught: the one at the bottom of the panel. Its
+// date is not gone by, since several can be left on the same day.
 function gbLatestFeedback(overview) {
-  let best = null;
-  for (const tab of overview) {
-    tab.notes.forEach((note, i) => {
-      const when = gbWhen(note.time);
-      if (!best || when > best.when) best = { tab, i, when, time: note.time };
-    });
-  }
-  if (!best) return overview;
-  const { tab, i, time } = best;
-  let end = i + 1;
-  while (time && tab.notes[end]?.time === time) end++;
-  return [{ title: tab.title, notes: tab.notes.slice(i, end) }];
+  return overview.map(({ title, notes }) => ({ title, notes: notes.slice(-1) }));
 }
 
 /* ---------- catching ---------- */
@@ -175,7 +196,7 @@ async function readGerbil(options = {}) {
 
   const uid = oneLine(document.querySelector('[data-testid="topbar-task-uid"]')?.textContent).match(UUID)?.[0]
     || readUid();
-  const overview = ((await tmReadOverview()) || []).filter((t) => !/^timeline/i.test(t.title));
+  const overview = ((await tmReadOverview(gbPanelNotes)) || []).filter((t) => !/^timeline/i.test(t.title));
   const timeline = gbReadTimeline();
   const boxes = gbBoxes();
   const upload = gbReadUpload();

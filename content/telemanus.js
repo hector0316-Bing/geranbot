@@ -368,7 +368,7 @@ function tmPanelNotes(panel) {
 // Both tabs, whichever one is showing. A tab not showing usually keeps its
 // panel in the page, hidden; where it does not, the tab is opened, read, and
 // the one that was showing is put back.
-async function tmReadOverview() {
+async function tmReadOverview(readPanel = tmPanelNotes) {
   const section = document.querySelector(TM_OVERVIEW);
   if (!section) return null;
 
@@ -392,7 +392,7 @@ async function tmReadOverview() {
       panel = await until(() => panelOf(tab), { timeout: 2500 });
       await wait(settleMs);
     }
-    out.push({ title, notes: panel ? tmPanelNotes(panel) : [] });
+    out.push({ title, notes: panel ? readPanel(panel) : [] });
   }
   if (moved && showing) {
     showing.click();
@@ -401,7 +401,7 @@ async function tmReadOverview() {
 
   // A section with no tabs in it is read as one set of notes.
   if (!out.length) {
-    const notes = tmPanelNotes(section.querySelector('[role="tabpanel"]') || section);
+    const notes = readPanel(section.querySelector('[role="tabpanel"]') || section);
     if (notes.length) out.push({ title: oneLine(section.querySelector('h3')?.textContent) || 'Feedback', notes });
   }
   return out;
