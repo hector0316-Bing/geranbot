@@ -1,6 +1,6 @@
 /* Criteria Catcher - side panel: Gerbil.
 
-   Tasks uploaded as a zip. The Content block is the notes left on the task,
+   Tasks uploaded as a zip. The Content block is the latest feedback on the task,
    the upload, the static checks and what each automated run said, and ends
    with the answers: the minutes the submission took, which is what the page
    asks the person for. There is no Answers box of its own.
@@ -61,7 +61,7 @@ const GB_STATIC_SKIPPED = {
 function gerbilCatchStatus(data, meta) {
   const c = data.content || {};
   let msg = `Caught ${meta.filled} of ${meta.boxes} automated feedback boxes`;
-  if (meta.notes) msg += `, ${meta.notes} task note${meta.notes === 1 ? '' : 's'}`;
+  if (meta.feedback) msg += ' and the latest feedback';
   msg += '.';
   if (c.staticChecks?.passed === false) msg += '\nThe static checks failed.';
   else if (c.staticChecks?.passed) msg += '\nThe static checks passed.';

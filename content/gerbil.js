@@ -4,7 +4,8 @@
    Fast Static Checks, a box for each automated run's feedback (Agentic
    Review, Oracle / NOP / Difficulty, Grader Probes, Trace Analysis, Quality
    Check, Rubric Quality, Additional), and the minutes the submission took.
-   The sidebar's Task overview holds a Timeline and the Feedback left on it.
+   The sidebar's Task overview holds a Timeline and the Feedback left on it,
+   of which only the latest is caught.
 
    The page is made of form blocks, as Telemanus's is, so a block is known by
    its heading. The numbering has gaps (2.4 is followed by 2.7), so blocks
@@ -128,6 +129,41 @@ function gbReadTimeline() {
     .filter(Boolean);
 }
 
+// A note's date also comes as "Today, 06:10", "Yesterday, 06:10" or, it may
+// be, a weekday, which noteWhen does not read.
+const GB_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+function gbWhen(time) {
+  const m = (time || '').match(/^([a-z]+),?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!m) return noteWhen(time);
+  const day = m[1].toLowerCase();
+  const now = new Date();
+  const back = day === 'today' ? 0 : day === 'yesterday' ? 1
+    : GB_DAYS.includes(day) ? (now.getDay() - GB_DAYS.indexOf(day) + 7) % 7 || 7 : null;
+  if (back === null) return 0;
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+  const date = `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
+  return noteWhen(`${date}, ${m[2]}:${m[3]} ${m[4] || ''}`);
+}
+
+// Only the latest feedback is caught: the newest by its date, or the first one
+// standing when no date can be read. Bodies that follow each other under the
+// same date are one feedback.
+function gbLatestFeedback(overview) {
+  let best = null;
+  for (const tab of overview) {
+    tab.notes.forEach((note, i) => {
+      const when = gbWhen(note.time);
+      if (!best || when > best.when) best = { tab, i, when, time: note.time };
+    });
+  }
+  if (!best) return overview;
+  const { tab, i, time } = best;
+  let end = i + 1;
+  while (time && tab.notes[end]?.time === time) end++;
+  return [{ title: tab.title, notes: tab.notes.slice(i, end) }];
+}
+
 /* ---------- catching ---------- */
 
 async function readGerbil(options = {}) {
@@ -153,7 +189,7 @@ async function readGerbil(options = {}) {
   if (timeLeft) content.timeLeft = timeLeft;
   if (lastSaved) content.lastSaved = lastSaved;
   if (timeline.length) content.timeline = timeline;
-  content.notes = overview;
+  content.notes = gbLatestFeedback(overview);
   if (upload) content.upload = upload;
   if (staticChecks) content.staticChecks = staticChecks;
   if (staticRun.waiting) content.pendingChecks = ['Fast Static Checks'];
@@ -182,7 +218,7 @@ async function readGerbil(options = {}) {
       opened,
       boxes: boxes.length,
       filled: boxes.filter((b) => b.text).length,
-      notes: overview.reduce((sum, t) => sum + t.notes.length, 0),
+      feedback: content.notes.some((t) => t.notes.length),
       staticRun
     }
   };
